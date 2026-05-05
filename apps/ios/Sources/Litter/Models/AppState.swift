@@ -17,6 +17,8 @@ final class AppState {
     private static let preferredModelKey = "litter.preferredModel"
     private static let preferredAgentRuntimeKindKey = "litter.preferredAgentRuntimeKind"
     private static let preferredReasoningEffortKey = "litter.preferredReasoningEffort"
+    private static let defaultPreferredModel = "gpt-5.5"
+    private static let defaultPreferredReasoningEffort = "xhigh"
     private static let inheritPermissionValue = "inherit"
     private static let customPermissionValue = "custom"
 
@@ -69,11 +71,23 @@ final class AppState {
     init() {
         approvalPolicy = UserDefaults.standard.string(forKey: Self.approvalPolicyKey) ?? "inherit"
         sandboxMode = UserDefaults.standard.string(forKey: Self.sandboxModeKey) ?? "inherit"
-        preferredModel = UserDefaults.standard.string(forKey: Self.preferredModelKey) ?? ""
+        preferredModel = Self.storedPreferredValue(
+            forKey: Self.preferredModelKey,
+            defaultValue: Self.defaultPreferredModel
+        )
         preferredAgentRuntimeKind = Self.agentRuntimeKind(
             UserDefaults.standard.string(forKey: Self.preferredAgentRuntimeKindKey) ?? ""
         )
-        preferredReasoningEffort = UserDefaults.standard.string(forKey: Self.preferredReasoningEffortKey) ?? ""
+        preferredReasoningEffort = Self.storedPreferredValue(
+            forKey: Self.preferredReasoningEffortKey,
+            defaultValue: Self.defaultPreferredReasoningEffort
+        )
+    }
+
+    private static func storedPreferredValue(forKey key: String, defaultValue: String) -> String {
+        let stored = UserDefaults.standard.string(forKey: key)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return stored.isEmpty ? defaultValue : stored
     }
 
     private static func agentRuntimeWireValue(_ kind: AgentRuntimeKind) -> String {

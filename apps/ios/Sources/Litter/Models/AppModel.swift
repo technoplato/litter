@@ -416,22 +416,36 @@ final class AppModel {
 
     func ensureLocalAuthForThreadStart(serverId: String) async throws -> Bool {
         guard let server = snapshot?.serverSnapshot(for: serverId) else {
+            LLog.warn("auth", "auth gate skipped because server snapshot is missing", fields: ["serverId": serverId])
             return true
         }
         guard server.isLocal else {
+            LLog.trace(
+                "auth",
+                "auth gate skipped for remote server",
+                fields: [
+                    "serverId": serverId,
+                    "requiresOpenaiAuth": server.requiresOpenaiAuth,
+                    "hasAccount": server.account != nil
+                ]
+            )
             return true
         }
         guard server.account == nil else {
+            LLog.trace("auth", "local auth already attached", fields: ["serverId": serverId])
             return true
         }
 
         if await restoreStoredLocalAuthIfNeeded(serverId: serverId, reason: "startThread") {
+            LLog.info("auth", "restored stored local auth for thread start", fields: ["serverId": serverId])
             return true
         }
 
         do {
+            LLog.info("auth", "starting local ChatGPT login for thread start", fields: ["serverId": serverId])
             try await loginLocalChatGPTAccount(serverId: serverId)
         } catch ChatGPTOAuthError.cancelled {
+            LLog.info("auth", "local ChatGPT login cancelled", fields: ["serverId": serverId])
             return false
         }
 
@@ -1785,12 +1799,34 @@ final class AppModel {
         await restoreStoredLocalAuthIfNeeded(serverId: key.serverId, reason: "startTurn")
 
         do {
+            LLog.info(
+                "thread.turn",
+                "startTurn requested",
+                fields: [
+                    "serverId": key.serverId,
+                    "threadId": key.threadId,
+                    "hasAdditionalInputs": !payload.additionalInputs.isEmpty,
+                    "model": payload.model ?? "",
+                    "effort": payload.effort?.wireValue ?? ""
+                ]
+            )
             try await store.startTurn(
                 key: key,
                 params: payload.turnStartRequest(threadId: key.threadId)
             )
+            LLog.info(
+                "thread.turn",
+                "startTurn accepted",
+                fields: ["serverId": key.serverId, "threadId": key.threadId]
+            )
         } catch {
             lastError = error.localizedDescription
+            LLog.error(
+                "thread.turn",
+                "startTurn failed",
+                error: error,
+                fields: ["serverId": key.serverId, "threadId": key.threadId]
+            )
             throw error
         }
     }

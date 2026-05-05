@@ -779,12 +779,16 @@ struct DiscoveryView: View {
     }
 
     private func connectToServer(_ server: DiscoveredServer, targetOverride: ConnectionTarget? = nil) async {
-        guard connectingServer == nil else { return }
+        guard connectingServer == nil else {
+            LLog.warn("discovery", "ignored connect request while another server is connecting", fields: ["serverId": server.id])
+            return
+        }
         connectingServer = server
         connectError = nil
 
         guard let target = targetOverride ?? server.connectionTarget else {
             connectError = "Server requires SSH login"
+            LLog.warn("discovery", "server requires SSH login before connect", fields: ["serverId": server.id, "host": server.hostname])
             connectingServer = nil
             return
         }
@@ -792,6 +796,16 @@ struct DiscoveryView: View {
         let connectedServerId: String
         let startedAsyncBootstrap: Bool
         do {
+            LLog.info(
+                "discovery",
+                "connect requested",
+                fields: [
+                    "serverId": server.id,
+                    "host": server.hostname,
+                    "source": "\(server.source)",
+                    "target": target.diagnosticsLabel
+                ]
+            )
             switch target {
             case .local:
                 startedAsyncBootstrap = false
@@ -827,20 +841,33 @@ struct DiscoveryView: View {
         } catch {
             connectingServer = nil
             connectError = error.localizedDescription
+            LLog.error(
+                "discovery",
+                "connect failed",
+                error: error,
+                fields: ["serverId": server.id, "host": server.hostname, "target": target.diagnosticsLabel]
+            )
             return
         }
         await appModel.refreshSnapshot()
 
         connectingServer = nil
         if startedAsyncBootstrap {
+            LLog.info(
+                "discovery",
+                "SSH bootstrap started asynchronously",
+                fields: ["serverId": connectedServerId, "host": server.hostname]
+            )
             pendingAutoNavigateServerId = connectedServerId
             pendingAutoNavigateServer = server
             return
         }
         if appModel.snapshot?.servers.first(where: { $0.serverId == connectedServerId })?.health == .connected {
+            LLog.info("discovery", "connect completed", fields: ["serverId": connectedServerId, "host": server.hostname])
             navigateAfterConnect(server)
         } else {
             connectError = "Failed to connect"
+            LLog.warn("discovery", "connect returned without connected health", fields: ["serverId": connectedServerId, "host": server.hostname])
         }
     }
 
@@ -1157,10 +1184,15 @@ struct DiscoveryView: View {
         }
         let password = env["CODEXIOS_SIM_AUTO_SSH_PASS"]
         let keyPath = env["CODEXIOS_SIM_AUTO_SSH_KEY_PATH"]
-        let keyPem: String? = keyPath.flatMap { path -> String? in
+        let keyPemFromPath: String? = keyPath.flatMap { path -> String? in
             guard !path.isEmpty else { return nil }
             return try? String(contentsOfFile: path, encoding: .utf8)
         }
+        let keyPemFromBase64: String? = env["CODEXIOS_SIM_AUTO_SSH_KEY_B64"].flatMap { encoded -> String? in
+            guard !encoded.isEmpty, let data = Data(base64Encoded: encoded) else { return nil }
+            return String(data: data, encoding: .utf8)
+        }
+        let keyPem = keyPemFromBase64 ?? keyPemFromPath
         guard (password?.isEmpty == false) || (keyPem?.isEmpty == false) else { return }
         autoSSHStarted = true
 
@@ -1414,6 +1446,27 @@ private enum ManualConnectionMode: String, CaseIterable, Identifiable {
             return "Connect"
         case .ssh:
             return "Continue to SSH Login"
+        }
+    }
+}
+
+private extension ConnectionTarget {
+    var diagnosticsLabel: String {
+        switch self {
+        case .local:
+            return "local"
+        case let .remote(host, port):
+            return "remote:\(host):\(port)"
+        case let .remoteURL(url):
+            return "remoteURL:\(url.scheme ?? "")://\(url.host ?? "")"
+        case let .sshThenRemote(host, credentials):
+            let method: String = switch credentials {
+            case .password:
+                "password"
+            case .key:
+                "key"
+            }
+            return "ssh:\(host):\(method)"
         }
     }
 }

@@ -878,11 +878,15 @@ struct DirectoryPickerView: View {
     }
 
     private func emitSelectionHaptic() {
+        #if !os(visionOS)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        #endif
     }
 
     private func emitSuccessHaptic() {
+        #if !os(visionOS)
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        #endif
     }
 }
 

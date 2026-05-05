@@ -25,9 +25,9 @@ data class ThreadPermissionOverride(
 
 data class AppLaunchStateSnapshot(
     val currentCwd: String = "",
-    val selectedModel: String = "",
+    val selectedModel: String = DEFAULT_MODEL,
     val selectedAgentRuntimeKind: AgentRuntimeKind? = null,
-    val reasoningEffort: String = "",
+    val reasoningEffort: String = DEFAULT_REASONING_EFFORT,
     val approvalPolicy: String = DEFAULT_APPROVAL_POLICY,
     val sandboxMode: String = DEFAULT_SANDBOX_MODE,
     val threadPermissionOverrides: Map<String, ThreadPermissionOverride> = emptyMap(),
@@ -36,6 +36,8 @@ data class AppLaunchStateSnapshot(
 private const val PREFS_NAME = "litter.launchState"
 private const val APPROVAL_POLICY_KEY = "litter.approvalPolicy"
 private const val SANDBOX_MODE_KEY = "litter.sandboxMode"
+private const val DEFAULT_MODEL = "gpt-5.5"
+private const val DEFAULT_REASONING_EFFORT = "xhigh"
 private const val DEFAULT_APPROVAL_POLICY = "inherit"
 private const val DEFAULT_SANDBOX_MODE = "inherit"
 private const val CUSTOM_PERMISSION_VALUE = "custom"

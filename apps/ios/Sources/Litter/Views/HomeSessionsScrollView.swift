@@ -19,6 +19,7 @@ struct HomeSessionsScrollView: UIViewRepresentable {
         var onHide: (ThreadKey) -> Void
         var onPin: (ThreadKey) -> Void
         var onUnpin: (ThreadKey) -> Void
+        var onOpenWindow: (ThreadKey) -> Void
         var onCancelTurn: (HomeDashboardRecentSession) -> Void
         var onDelete: (HomeDashboardRecentSession) -> Void
     }
@@ -193,7 +194,9 @@ final class HomeSessionsScrollUIView: UIView {
         scrollView.showsVerticalScrollIndicator = true
         scrollView.alwaysBounceVertical = true
         scrollView.backgroundColor = .clear
+        #if !os(visionOS)
         scrollView.keyboardDismissMode = .interactive
+        #endif
         // `.always` so the scroll view's adjustedContentInset stacks
         // our configured `contentInset` on top of the safe-area insets
         // — lets the outer `.ignoresSafeArea()` SwiftUI modifier push
@@ -546,8 +549,10 @@ final class HomeSessionsScrollUIView: UIView {
         let newInteger = snapZoom(zc)
         if newInteger != lastCommittedInteger {
             lastCommittedInteger = newInteger
+            #if !os(visionOS)
             let gen = UIImpactFeedbackGenerator(style: .light)
             gen.impactOccurred(intensity: 0.5)
+            #endif
         }
 
         // Fade the anchor highlight inversely with zoom progress:
@@ -650,8 +655,10 @@ final class HomeSessionsScrollUIView: UIView {
 
         if changed {
             zoomCommit?(snapped)
+            #if !os(visionOS)
             let gen = UIImpactFeedbackGenerator(style: .medium)
             gen.impactOccurred()
+            #endif
         }
     }
 
@@ -924,6 +931,7 @@ final class HomeRowContainer: UIView {
         set { currentDisplayZoom = newValue }
     }
     private var callbacks: HomeSessionsScrollView.Callbacks?
+    private var sceneActivationInteraction: UIWindowScene.ActivationInteraction?
     private var cachedNaturalHeight: CGFloat?
     private var cachedMeasureWidth: CGFloat = 0
     private var textScale: CGFloat = 1.0
@@ -1171,6 +1179,7 @@ final class HomeRowContainer: UIView {
         self.displayZoom = displayZoom
         self.textScale = textScale
         self.callbacks = callbacks
+        updateSceneActivationInteraction()
 
         if sessionChanged || textScaleChanged {
             cachedNaturalHeight = nil
@@ -1315,11 +1324,28 @@ final class HomeRowContainer: UIView {
             onHide: { callbacks.onHide(sessionSnapshot.key) },
             onPin: { callbacks.onPin(sessionSnapshot.key) },
             onUnpin: { callbacks.onUnpin(sessionSnapshot.key) },
+            onOpenWindow: { callbacks.onOpenWindow(sessionSnapshot.key) },
             onCancelTurn: { callbacks.onCancelTurn(sessionSnapshot) },
             onDelete: { callbacks.onDelete(sessionSnapshot) }
         )
         .environment(\.textScale, textScale)
         hostingController.rootView = AnyView(content)
+    }
+
+    private func updateSceneActivationInteraction() {
+        guard sceneActivationInteraction == nil else { return }
+        let interaction = UIWindowScene.ActivationInteraction { [weak self] _, _ in
+            guard let self, let session = self.session else { return nil }
+            let route = ConversationWindowRoute(threadKey: session.key)
+            return UIWindowScene.ActivationConfiguration(
+                userActivity: route.activity,
+                preview: UITargetedPreview(view: self)
+            )
+        } errorHandler: { error in
+            LLog.error("home.thread", "conversation window activation failed", error: error)
+        }
+        addInteraction(interaction)
+        sceneActivationInteraction = interaction
     }
 
     // MARK: - Measurement
@@ -1373,8 +1399,10 @@ final class HomeRowContainer: UIView {
                 if horizontalDominant && pastActivation {
                     activated = true
                     scrollHost?.noteRowSwipeChanged(activated: true)
+                    #if !os(visionOS)
                     let gen = UIImpactFeedbackGenerator(style: .light)
                     gen.impactOccurred(intensity: 0.5)
+                    #endif
                 } else {
                     return
                 }
@@ -1384,8 +1412,10 @@ final class HomeRowContainer: UIView {
             let nowPast = abs(w) >= Self.fullSwipeThreshold
             if nowPast != pastThreshold {
                 pastThreshold = nowPast
+                #if !os(visionOS)
                 let gen = UIImpactFeedbackGenerator(style: .medium)
                 gen.impactOccurred(intensity: 0.7)
+                #endif
             }
             setNeedsLayout()
             layoutIfNeeded()
@@ -1401,12 +1431,16 @@ final class HomeRowContainer: UIView {
             pastThreshold = false
             if shouldFire && w > Self.fullSwipeThreshold {
                 callbacks.onReply(session)
+                #if !os(visionOS)
                 let gen = UIImpactFeedbackGenerator(style: .heavy)
                 gen.impactOccurred(intensity: 0.9)
+                #endif
             } else if shouldFire && w < -Self.fullSwipeThreshold {
                 callbacks.onHide(session.key)
+                #if !os(visionOS)
                 let gen = UIImpactFeedbackGenerator(style: .heavy)
                 gen.impactOccurred(intensity: 0.9)
+                #endif
             }
             reset(animated: true)
         default:
@@ -1493,8 +1527,11 @@ struct HomeSessionRowContent: View {
     let onHide: () -> Void
     let onPin: () -> Void
     let onUnpin: () -> Void
+    let onOpenWindow: () -> Void
     let onCancelTurn: () -> Void
     let onDelete: () -> Void
+
+    @State private var isHovering = false
 
     var body: some View {
         SessionCanvasLine(
@@ -1504,6 +1541,7 @@ struct HomeSessionRowContent: View {
             isCancelling: isCancelling,
             zoomLevel: zoomLevel
         )
+        .modifier(VisionHomeSessionRowTargetModifier(isHovering: $isHovering))
         .contentShape(Rectangle())
         .onTapGesture { onTap() }
         .contextMenu(menuItems: {
@@ -1523,6 +1561,9 @@ struct HomeSessionRowContent: View {
                     systemImage: pinned ? "minus.circle" : "pin"
                 )
             }
+            Button { onOpenWindow() } label: {
+                Label("Open in New Window", systemImage: "rectangle.on.rectangle")
+            }
             Button { onHide() } label: {
                 Label("Hide from Home", systemImage: "eye.slash")
             }
@@ -1536,6 +1577,35 @@ struct HomeSessionRowContent: View {
             SessionContextMenuPreview(session: session)
         })
         .accessibilityIdentifier("home.recentSessionCard")
+    }
+}
+
+private struct VisionHomeSessionRowTargetModifier: ViewModifier {
+    @Binding var isHovering: Bool
+
+    func body(content: Content) -> some View {
+        #if os(visionOS)
+        content
+            .background {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isHovering ? LitterTheme.accent.opacity(0.12) : Color.clear)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(
+                        isHovering ? LitterTheme.accent.opacity(0.55) : Color.clear,
+                        lineWidth: 1
+                    )
+            }
+            .hoverEffect(.highlight)
+            .onHover { hovering in
+                isHovering = hovering
+            }
+            .accessibilityAddTraits(.isButton)
+            .animation(.easeOut(duration: 0.12), value: isHovering)
+        #else
+        content
+        #endif
     }
 }
 

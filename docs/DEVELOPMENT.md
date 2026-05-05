@@ -64,7 +64,29 @@ Use this flow to make Codex sessions from your Mac visible in the iOS/Android ap
 
    Then connect the phone via the `SSH` flow in Discovery — Litter opens the SSH connection, port-forwards `127.0.0.1:8390`, and connects through the tunnel. Do not bind `0.0.0.0` unless you fully understand the exposure; the SSH flow is the supported path.
 
-5. Thread/session listing is `cwd`-scoped. If expected sessions are missing, choose the same working directory used when those sessions were created.
+5. Off-LAN experimental fallback: put a token gate in front of the loopback app-server and expose only that gate with Cloudflare Tunnel.
+
+   Keep `codex app-server` bound to loopback:
+
+   ```bash
+   codex app-server --listen ws://127.0.0.1:8390
+   ```
+
+   Start `tools/scripts/litter-cloudflare-token-proxy.mjs` on another loopback port with a secret token, then point `cloudflared` at that proxy:
+
+   ```bash
+   LITTER_TUNNEL_TOKEN_FILE=$HOME/.config/litter/cloudflared-token \
+   LITTER_TUNNEL_LISTEN_PORT=18391 \
+   node tools/scripts/litter-cloudflare-token-proxy.mjs
+
+   cloudflared tunnel --protocol http2 --url http://127.0.0.1:18391
+   ```
+
+   In Litter, add a manual `Codex` server using `wss://<trycloudflare-host>/?token=<secret>`. The proxy accepts the token in the query string or a bearer header, then strips it before forwarding the WebSocket upgrade to `127.0.0.1:8390`.
+
+   This is for testing outside the LAN. Quick tunnels are ephemeral and can change hostnames; use a named Cloudflare Tunnel for a stable host. The current named local setup uses `/Users/michael.lustig/.cloudflared/litter-codex.yml`, LaunchAgent `com.sigkitten.litter-cloudflared-named-tunnel`, and hostname `litter.knophy.com`. Do not expose `codex app-server` directly.
+
+6. Thread/session listing is `cwd`-scoped. If expected sessions are missing, choose the same working directory used when those sessions were created.
 
 ## Codex Submodule + Patches
 

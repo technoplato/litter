@@ -286,11 +286,13 @@ struct LitterApp: App {
         #else
         mainWindowGroup
         #endif
+        conversationWindowGroup
     }
 
     private var mainWindowGroup: some Scene {
         WindowGroup {
             ContentView()
+                .visionFreeformWindowResizing(minimumSize: CGSize(width: 640, height: 520))
                 .environment(appModel)
                 .environment(appRuntime)
                 .environment(voiceRuntime)
@@ -301,7 +303,18 @@ struct LitterApp: App {
                     voiceRuntime.bind(appModel: appModel)
                     appRuntime.bind(appModel: appModel, voiceRuntime: voiceRuntime)
                     appDelegate.appRuntime = appRuntime
+                    VisionWindowResizePolicy.applyFreeformToConnectedScenes()
                     appRuntime.appDidBecomeActive()
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(500))
+                        VisionWindowResizePolicy.applyFreeformToConnectedScenes()
+                    }
+                    #if DEBUG
+                    if let autoSSHServerId = DebugAutoSSHBootstrap.seedSavedServerFromEnvironment() {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        await appRuntime.reconnectServer(serverId: autoSSHServerId)
+                    }
+                    #endif
                     #if targetEnvironment(macCatalyst)
                     LocalCodexBootstrap.shared.startIfNeeded(appModel: appModel)
                     #endif
@@ -323,11 +336,151 @@ struct LitterApp: App {
             case .inactive:
                 appRuntime.appDidBecomeInactive()
             case .active:
+                VisionWindowResizePolicy.applyFreeformToConnectedScenes()
                 appRuntime.appDidBecomeActive()
             default:
                 break
             }
         }
+    }
+
+    private var conversationWindowGroup: some Scene {
+        WindowGroup("Conversation", id: ConversationWindowRoute.sceneID, for: ConversationWindowRoute.self) { route in
+            ConversationWindowRoot(route: route)
+                .visionFreeformWindowResizing(minimumSize: CGSize(width: 520, height: 440))
+                .environment(appModel)
+                .environment(appRuntime)
+                .environment(voiceRuntime)
+                .environment(themeManager)
+                .environment(wallpaperManager)
+                .task {
+                    appModel.start()
+                    voiceRuntime.bind(appModel: appModel)
+                    appRuntime.bind(appModel: appModel, voiceRuntime: voiceRuntime)
+                    appDelegate.appRuntime = appRuntime
+                    VisionWindowResizePolicy.applyFreeformToConnectedScenes()
+                    appRuntime.appDidBecomeActive()
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(500))
+                        VisionWindowResizePolicy.applyFreeformToConnectedScenes()
+                    }
+                    #if DEBUG
+                    if let autoSSHServerId = DebugAutoSSHBootstrap.seedSavedServerFromEnvironment() {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        await appRuntime.reconnectServer(serverId: autoSSHServerId)
+                    }
+                    #endif
+                }
+        }
+        .handlesExternalEvents(matching: [ConversationWindowRoute.activityTarget])
+    }
+}
+
+private extension View {
+    func visionFreeformWindowResizing(minimumSize: CGSize) -> some View {
+        background(VisionFreeformWindowResizeConfigurator(minimumSize: minimumSize))
+    }
+}
+
+private struct VisionFreeformWindowResizeConfigurator: UIViewRepresentable {
+    let minimumSize: CGSize
+
+    func makeUIView(context: Context) -> UIView {
+        let view = ConfigView()
+        view.minimumSize = minimumSize
+        view.isUserInteractionEnabled = false
+        view.backgroundColor = .clear
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        guard let view = uiView as? ConfigView else { return }
+        view.minimumSize = minimumSize
+        view.configureSoon()
+    }
+
+    @MainActor
+    private final class ConfigView: UIView {
+        var minimumSize: CGSize = .zero
+        private var lastConfiguredSceneID: String?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            configureSoon()
+        }
+
+        func configureSoon() {
+            DispatchQueue.main.async { [weak self] in
+                self?.configureIfNeeded()
+            }
+        }
+
+        private func configureIfNeeded() {
+            guard let windowScene = window?.windowScene else { return }
+            let sceneID = windowScene.session.persistentIdentifier
+            guard lastConfiguredSceneID != sceneID else { return }
+            lastConfiguredSceneID = sceneID
+            VisionWindowResizePolicy.applyFreeform(to: windowScene, minimumSize: minimumSize)
+        }
+    }
+}
+
+@MainActor
+private enum VisionWindowResizePolicy {
+    private static var configuredSceneIDs = Set<String>()
+
+    static func applyFreeformToConnectedScenes(minimumSize: CGSize = CGSize(width: 520, height: 440)) {
+        #if os(visionOS)
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windowScene = scene as? UIWindowScene else { continue }
+            applyFreeform(to: windowScene, minimumSize: minimumSize)
+        }
+        #endif
+    }
+
+    static func applyFreeform(to windowScene: UIWindowScene, minimumSize: CGSize) {
+        #if os(visionOS)
+        let sceneID = windowScene.session.persistentIdentifier
+        guard !configuredSceneIDs.contains(sceneID) else { return }
+        guard let preferences = makePreferences(minimumSize: minimumSize) else {
+            LLog.debug(
+                "window",
+                "Vision window geometry preferences unavailable",
+                fields: ["sceneId": sceneID]
+            )
+            return
+        }
+        configuredSceneIDs.insert(sceneID)
+
+        LLog.info(
+            "window",
+            "requesting freeform Vision window resizing",
+            fields: [
+                "sceneId": sceneID,
+                "minimumWidth": Int(minimumSize.width),
+                "minimumHeight": Int(minimumSize.height)
+            ]
+        )
+        windowScene.requestGeometryUpdate(preferences) { error in
+            LLog.error(
+                "window",
+                "freeform Vision window resizing request failed",
+                error: error,
+                fields: ["sceneId": sceneID]
+            )
+        }
+        #endif
+    }
+
+    private static func makePreferences(minimumSize: CGSize) -> UIWindowScene.GeometryPreferences? {
+        #if os(visionOS)
+        let preferences = UIWindowScene.GeometryPreferences.Vision()
+        preferences.resizingRestrictions = .freeform
+        preferences.minimumSize = minimumSize
+        return preferences
+        #else
+        return nil
+        #endif
     }
 }
 
@@ -365,6 +518,7 @@ struct ContentView: View {
     @Environment(AppModel.self) private var appModel
     @Environment(AppRuntimeController.self) private var appRuntime
     @Environment(ThemeManager.self) private var themeManager
+    @Environment(\.openWindow) private var openWindow
     @State private var appState = AppState()
     @State private var stableSafeAreaInsets = StableSafeAreaInsets()
     @State private var conversationWarmup = ConversationWarmupCoordinator()
@@ -469,6 +623,10 @@ struct ContentView: View {
         .onChange(of: appModel.snapshot) { _, nextSnapshot in
             appRuntime.handleSnapshot(nextSnapshot)
         }
+        .onOpenURL { url in
+            guard let route = ConversationWindowRoute(url: url) else { return }
+            openWindow(value: route)
+        }
         .sheet(isPresented: $bindableAppState.showServerPicker) {
             NavigationStack {
                 DiscoveryView(onServerSelected: { _ in
@@ -494,6 +652,121 @@ struct ContentView: View {
     }
 }
 
+private struct ConversationWindowRoot: View {
+    @Environment(AppModel.self) private var appModel
+    @Environment(AppRuntimeController.self) private var appRuntime
+    @Environment(\.openWindow) private var openWindow
+    @Binding var route: ConversationWindowRoute?
+    @State private var appState = AppState()
+    @State private var conversationWarmup = ConversationWarmupCoordinator()
+    @State private var showingHome = false
+    @AppStorage("conversationTextSizeStep") private var textSizeStep = ConversationTextSize.large.rawValue
+
+    private var textScale: CGFloat {
+        ConversationTextSize.clamped(rawValue: textSizeStep).scale
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            if showingHome {
+                ContentView()
+            } else {
+                NavigationStack {
+                    if let route {
+                        ConversationDestinationScreen(
+                            threadKey: route.threadKey,
+                            bottomInset: geometry.safeAreaInsets.bottom,
+                            onResumeSessions: { _ in },
+                            onOpenConversation: { key in
+                                openWindow(value: ConversationWindowRoute(threadKey: key))
+                            },
+                            onInfo: nil
+                        )
+                        .navigationTitle(windowTitle(for: route.threadKey))
+                    } else {
+                        VStack(spacing: 16) {
+                            ProgressView()
+                                .tint(LitterTheme.accent)
+                            Text("Opening conversation...")
+                                .litterFont(.caption)
+                                .foregroundColor(LitterTheme.textMuted)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(LitterTheme.backgroundGradient.ignoresSafeArea())
+                    }
+                }
+                .overlay(alignment: .topLeading) {
+                    ConversationWindowHomeButton(action: showHome)
+                        .padding(.leading, 12)
+                        .padding(.top, max(12, geometry.safeAreaInsets.top + 10))
+                        .zIndex(10)
+                }
+            }
+        }
+        .environment(appState)
+        .environment(conversationWarmup)
+        .environment(\.textScale, textScale)
+        .onContinueUserActivity(ConversationWindowRoute.activityType) { activity in
+            route = ConversationWindowRoute(activity: activity)
+            showingHome = false
+        }
+        .onChange(of: route) { _, newRoute in
+            if newRoute != nil {
+                showingHome = false
+            }
+        }
+        .onChange(of: appModel.snapshot) { _, nextSnapshot in
+            appRuntime.handleSnapshot(nextSnapshot)
+        }
+    }
+
+    private func showHome() {
+        if let route {
+            LLog.info(
+                "conversation.window",
+                "home requested from conversation window",
+                fields: ["serverId": route.serverId, "threadId": route.threadId]
+            )
+        } else {
+            LLog.info("conversation.window", "home requested while route is pending")
+        }
+        route = nil
+        showingHome = true
+    }
+
+    private func windowTitle(for key: ThreadKey) -> String {
+        appModel.threadSnapshot(for: key)?.displayTitle ?? "Conversation"
+    }
+}
+
+private struct ConversationWindowHomeButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "house")
+                .font(.system(size: 17, weight: .semibold))
+                .frame(width: 44, height: 44)
+                .foregroundStyle(LitterTheme.accent)
+                .background {
+                    Circle()
+                        .fill(LitterTheme.surface.opacity(0.92))
+                }
+                .overlay {
+                    Circle()
+                        .strokeBorder(LitterTheme.accent.opacity(0.42), lineWidth: 1)
+                }
+        }
+        .buttonStyle(.plain)
+        .contentShape(Circle())
+        .accessibilityLabel("Show Home")
+        .accessibilityIdentifier("conversationWindow.homeButton")
+        #if os(visionOS)
+        .hoverEffect(.highlight)
+        #endif
+    }
+}
+
 private let homeNavigationSignpostLog = OSLog(
     subsystem: Bundle.main.bundleIdentifier ?? "com.litter.ios",
     category: "HomeNavigation"
@@ -504,12 +777,74 @@ private let conversationRouteSignpostLog = OSLog(
     category: "ConversationRoute"
 )
 
+struct ConversationWindowRoute: Codable, Hashable {
+    static let sceneID = "conversation-window"
+    static let activityType = "com.sigkitten.litter.conversation-window"
+    static let activityTarget = "litter.conversation-window"
+
+    var serverId: String
+    var threadId: String
+
+    init(serverId: String, threadId: String) {
+        self.serverId = serverId
+        self.threadId = threadId
+    }
+
+    init(threadKey: ThreadKey) {
+        self.init(serverId: threadKey.serverId, threadId: threadKey.threadId)
+    }
+
+    init?(activity: NSUserActivity) {
+        guard activity.activityType == Self.activityType,
+              let serverId = activity.userInfo?["serverId"] as? String,
+              let threadId = activity.userInfo?["threadId"] as? String else {
+            return nil
+        }
+        self.init(serverId: serverId, threadId: threadId)
+    }
+
+    init?(url: URL) {
+        guard url.scheme == "litter",
+              url.host == "conversation-window",
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            return nil
+        }
+        let items = components.queryItems ?? []
+        let serverId = items.first { $0.name == "serverId" }?.value?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let threadId = items.first { $0.name == "threadId" }?.value?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let serverId, let threadId, !serverId.isEmpty, !threadId.isEmpty else {
+            return nil
+        }
+        self.init(serverId: serverId, threadId: threadId)
+    }
+
+    var threadKey: ThreadKey {
+        ThreadKey(serverId: serverId, threadId: threadId)
+    }
+
+    var activity: NSUserActivity {
+        let activity = NSUserActivity(activityType: Self.activityType)
+        activity.title = "Litter Conversation"
+        activity.targetContentIdentifier = Self.activityTarget
+        activity.userInfo = [
+            "serverId": serverId,
+            "threadId": threadId
+        ]
+        activity.isEligibleForHandoff = false
+        activity.isEligibleForSearch = false
+        return activity
+    }
+}
+
 private struct HomeNavigationView: View {
     @Environment(AppModel.self) private var appModel
     @Environment(VoiceRuntimeController.self) private var voiceRuntime
     @Environment(AppState.self) private var appState
     @Environment(ConversationWarmupCoordinator.self) private var conversationWarmup
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("workDir") private var workDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path ?? "/"
     @State private var experimentalFeatures = ExperimentalFeatures.shared
     @State private var homeDashboardModel = HomeDashboardModel()
@@ -596,6 +931,9 @@ private struct HomeNavigationView: View {
 
     private var splitRoot: some View {
         NavigationSplitView {
+            #if os(visionOS)
+            sidebarDashboard
+            #else
             sidebarDashboard
                 // Apply Liquid Glass material explicitly to the sidebar
                 // column. Catalyst 26 doesn't automatically paint the
@@ -604,6 +942,7 @@ private struct HomeNavigationView: View {
                 // ourselves. `.ultraThinMaterial` gives the proper
                 // sidebar frosted-glass look with subtle vibrancy.
                 .containerBackground(.ultraThinMaterial, for: .navigation)
+            #endif
         } detail: {
             primaryNavigationStack
         }
@@ -631,7 +970,8 @@ private struct HomeNavigationView: View {
                 }
             }
             .overlay(alignment: .bottomLeading) {
-                if isHomeRouteActive,
+                if LitterPlatform.supportsVoiceRuntime,
+                   isHomeRouteActive,
                    experimentalFeatures.isEnabled(.realtimeVoice),
                    homeInputMode == .collapsed {
                     homeVoiceLauncher
@@ -867,6 +1207,15 @@ private struct HomeNavigationView: View {
                 projects: homeDashboardModel.projects,
                 serverNamesById: Dictionary(uniqueKeysWithValues: homeDashboardModel.connectedServers.map { ($0.id, $0.displayName) }),
                 onSelect: { project in
+                    LLog.info(
+                        "home.selection",
+                        "project picker selected project",
+                        fields: [
+                            "projectId": project.id,
+                            "serverId": project.serverId,
+                            "cwd": project.cwd
+                        ]
+                    )
                     homeDashboardModel.selectedServerId = project.serverId
                     homeDashboardModel.selectedProject = project
                 },
@@ -901,21 +1250,38 @@ private struct HomeNavigationView: View {
     }
 
     private func createAndSelectProject(serverId: String, cwd: String) {
+        LLog.info(
+            "home.selection",
+            "directory picker returned project",
+            fields: ["serverId": serverId, "cwd": cwd]
+        )
         homeDashboardModel.selectFreshProject(serverId: serverId, cwd: cwd)
         RecentDirectoryStore.shared.record(path: cwd, for: serverId)
     }
 
     private func handleNewSessionTap() {
+        LLog.info(
+            "home.lifecycle",
+            "new session button tapped",
+            fields: [
+                "selectedServerId": homeDashboardModel.selectedServerId ?? "",
+                "selectedProjectId": homeDashboardModel.selectedProject?.id ?? "",
+                "sessionsSelectedServerFilterId": appState.sessionsSelectedServerFilterId ?? ""
+            ]
+        )
         if let defaultServerId = defaultNewSessionServerId(preferredServerId: appState.sessionsSelectedServerFilterId) {
             // For local on-device server, skip directory picker and use /home/codex.
             if let server = homeDashboardModel.connectedServers.first(where: { $0.id == defaultServerId }),
                server.isLocal {
+                LLog.info("home.lifecycle", "starting local default session", fields: ["serverId": defaultServerId])
                 let cwd = LitterPlatform.defaultLocalWorkingDirectory()
                 Task { await startNewSession(serverId: defaultServerId, cwd: cwd) }
                 return
             }
+            LLog.info("home.lifecycle", "opening directory picker for new session", fields: ["serverId": defaultServerId])
             directoryPickerSheet = SessionLaunchSupport.DirectoryPickerSheetModel(selectedServerId: defaultServerId)
         } else {
+            LLog.warn("home.lifecycle", "no launchable server for new session; opening server picker")
             appState.showServerPicker = true
         }
     }
@@ -1051,7 +1417,10 @@ private struct HomeNavigationView: View {
     }
 
     private func startNewSession(serverId: String, cwd: String) async {
-        guard !isStartingNewSession else { return }
+        guard !isStartingNewSession else {
+            LLog.warn("home.thread", "ignored duplicate startNewSession request", fields: ["serverId": serverId, "cwd": cwd])
+            return
+        }
         let signpostID = OSSignpostID(log: homeNavigationSignpostLog)
         os_signpost(
             .begin,
@@ -1070,7 +1439,25 @@ private struct HomeNavigationView: View {
         actionErrorMessage = nil
         let startedKey: ThreadKey
         do {
+            if let server = appModel.snapshot?.serverSnapshot(for: serverId) {
+                LLog.info(
+                    "home.thread",
+                    "starting new session",
+                    fields: [
+                        "serverId": serverId,
+                        "cwd": cwd,
+                        "health": "\(server.health)",
+                        "transportState": "\(server.transportState)",
+                        "requiresOpenaiAuth": server.requiresOpenaiAuth,
+                        "hasAccount": server.account != nil,
+                        "canStartThreads": server.capabilities.canStartThreads
+                    ]
+                )
+            } else {
+                LLog.warn("home.thread", "starting new session without server snapshot", fields: ["serverId": serverId, "cwd": cwd])
+            }
             guard try await appModel.ensureLocalAuthForThreadStart(serverId: serverId) else {
+                LLog.info("home.thread", "new session cancelled during auth gate", fields: ["serverId": serverId, "cwd": cwd])
                 return
             }
             await conversationWarmup.prewarmIfNeeded()
@@ -1084,21 +1471,41 @@ private struct HomeNavigationView: View {
                 )
             )
             startedKey = key
+            LLog.info(
+                "home.thread",
+                "startThread completed",
+                fields: ["serverId": key.serverId, "threadId": key.threadId, "cwd": cwd]
+            )
             RecentDirectoryStore.shared.record(path: cwd, for: serverId)
             homeDashboardModel.pinThread(key)
             appModel.store.setActiveThread(key: startedKey)
             await appModel.refreshThreadSnapshot(key: startedKey)
         } catch {
             actionErrorMessage = error.localizedDescription
+            LLog.error("home.thread", "startNewSession failed", error: error, fields: ["serverId": serverId, "cwd": cwd])
             return
         }
 
         guard let resolvedKey = await appModel.ensureThreadLoaded(key: startedKey)
             ?? appModel.snapshot?.threadSnapshot(for: startedKey)?.key else {
             actionErrorMessage = appModel.lastError ?? "Failed to load the new session."
+            LLog.error(
+                "home.thread",
+                "new session thread did not load",
+                fields: [
+                    "serverId": startedKey.serverId,
+                    "threadId": startedKey.threadId,
+                    "lastError": appModel.lastError ?? ""
+                ]
+            )
             return
         }
 
+        LLog.info(
+            "home.thread",
+            "opening newly created conversation",
+            fields: ["serverId": resolvedKey.serverId, "threadId": resolvedKey.threadId]
+        )
         openConversation(resolvedKey)
     }
 
@@ -1194,6 +1601,15 @@ private struct HomeNavigationView: View {
         openConversation(key)
     }
 
+    private func openConversationWindow(_ key: ThreadKey) {
+        LLog.info(
+            "home.thread",
+            "opening conversation in separate window",
+            fields: ["serverId": key.serverId, "threadId": key.threadId]
+        )
+        openWindow(value: ConversationWindowRoute(threadKey: key))
+    }
+
     /// Ambient hero-composer rendering for the split-view detail root. No
     /// auto-focus (so popping back from a conversation doesn't summon the
     /// keyboard) and no Cancel toolbar (there's nothing to cancel to at the
@@ -1277,6 +1693,7 @@ private struct HomeNavigationView: View {
             onPinThread: pinThread,
             onUnpinThread: unpinThread,
             onHideThread: hideThread,
+            onOpenThreadWindow: openConversationWindow,
             onNewThread: { openNewThread() },
             onHydrateThread: { key, loadInitialTurns in
                 await hydrateThread(key, loadInitialTurns: loadInitialTurns)
@@ -1318,6 +1735,7 @@ private struct HomeNavigationView: View {
             onPinThread: pinThread,
             onUnpinThread: unpinThread,
             onHideThread: hideThread,
+            onOpenThreadWindow: openConversationWindow,
             onHydrateThread: { key, loadInitialTurns in
                 await hydrateThread(key, loadInitialTurns: loadInitialTurns)
             },
@@ -1339,7 +1757,20 @@ private struct HomeNavigationView: View {
     }
 
     private func handleSelectServer(_ server: HomeDashboardServer) {
+        LLog.info(
+            "home.selection",
+            "server pill tapped",
+            fields: [
+                "serverId": server.id,
+                "displayName": server.displayName,
+                "health": "\(server.health)",
+                "canStartThreads": server.canStartThreads,
+                "requiresOpenaiAuth": server.requiresOpenaiAuth,
+                "statusLabel": server.statusLabel
+            ]
+        )
         guard server.canLaunchSessions else {
+            LLog.info("home.lifecycle", "server is not launchable; reconnecting", fields: ["serverId": server.id])
             reconnectServer(server)
             return
         }
@@ -1549,6 +1980,11 @@ private struct HomeNavigationView: View {
             ?? threadKey
         let activeKey: ThreadKey
         do {
+            LLog.info(
+                "home.thread",
+                "resuming thread for quick reply",
+                fields: ["serverId": resumeKey.serverId, "threadId": resumeKey.threadId]
+            )
             activeKey = try await appModel.resumeThread(
                 key: resumeKey,
                 launchConfig: launchConfig(for: resumeKey),
@@ -1556,6 +1992,12 @@ private struct HomeNavigationView: View {
             )
         } catch {
             actionErrorMessage = error.localizedDescription
+            LLog.error(
+                "home.thread",
+                "quick reply resume failed",
+                error: error,
+                fields: ["serverId": resumeKey.serverId, "threadId": resumeKey.threadId]
+            )
             return
         }
         let payload = AppComposerPayload(
@@ -1568,20 +2010,46 @@ private struct HomeNavigationView: View {
             serviceTier: nil
         )
         do {
+            LLog.info(
+                "home.thread",
+                "starting quick reply turn",
+                fields: ["serverId": activeKey.serverId, "threadId": activeKey.threadId]
+            )
             try await appModel.startTurn(key: activeKey, payload: payload)
             await appModel.refreshThreadSnapshot(key: activeKey)
+            LLog.info(
+                "home.thread",
+                "quick reply turn started",
+                fields: ["serverId": activeKey.serverId, "threadId": activeKey.threadId]
+            )
         } catch {
             actionErrorMessage = error.localizedDescription
+            LLog.error(
+                "home.thread",
+                "quick reply failed",
+                error: error,
+                fields: ["serverId": activeKey.serverId, "threadId": activeKey.threadId]
+            )
         }
     }
 
     private func reconnectServer(_ server: HomeDashboardServer) {
+        LLog.info(
+            "home.lifecycle",
+            "reconnect server requested",
+            fields: ["serverId": server.id, "displayName": server.displayName, "host": server.host]
+        )
         Task {
             await AppRuntimeController.shared.reconnectServer(serverId: server.id)
         }
     }
 
     private func restartAppServer(_ server: HomeDashboardServer) {
+        LLog.info(
+            "home.lifecycle",
+            "restart app-server requested",
+            fields: ["serverId": server.id, "displayName": server.displayName, "isLocal": server.isLocal]
+        )
         Task {
             do {
                 if server.isLocal {
@@ -1593,11 +2061,13 @@ private struct HomeNavigationView: View {
                 await appModel.refreshSnapshot()
             } catch {
                 actionErrorMessage = error.localizedDescription
+                LLog.error("home.lifecycle", "restart app-server failed", error: error, fields: ["serverId": server.id])
             }
         }
     }
 
     private func disconnectServer(_ serverId: String) {
+        LLog.info("home.lifecycle", "disconnect server requested", fields: ["serverId": serverId])
         SavedServerStore.remove(serverId: serverId)
         Task { await SshSessionStore.shared.close(serverId: serverId, ssh: appModel.ssh) }
         // Remote transport resources are owned by the Rust `ServerSession` and
@@ -1694,9 +2164,11 @@ private struct HomeNavigationView: View {
 
 private struct ConversationDestinationScreen: View {
     @Environment(AppModel.self) private var appModel
+    @Environment(AppRuntimeController.self) private var appRuntime
     @Environment(AppState.self) private var appState
     @AppStorage("workDir") private var workDir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.path ?? "/"
     @State private var screenModel = ConversationScreenModel()
+    @State private var loadedThreadKey: ThreadKey?
     let threadKey: ThreadKey
     let bottomInset: CGFloat
     let onResumeSessions: (String) -> Void
@@ -1704,11 +2176,15 @@ private struct ConversationDestinationScreen: View {
     var onInfo: (() -> Void)?
 
     private var conversationThread: AppThreadSnapshot? {
-        appModel.threadSnapshot(for: threadKey)
+        appModel.threadSnapshot(for: effectiveThreadKey)
+    }
+
+    private var effectiveThreadKey: ThreadKey {
+        loadedThreadKey ?? threadKey
     }
 
     private var resolvedThreadKey: ThreadKey {
-        conversationThread?.key ?? threadKey
+        conversationThread?.key ?? effectiveThreadKey
     }
 
     private var pendingUserInputsForThread: [PendingUserInputRequest] {
@@ -1733,6 +2209,21 @@ private struct ConversationDestinationScreen: View {
 
     private var navigationTitle: String {
         conversationThread?.displayTitle ?? "Conversation"
+    }
+
+    private var routeLoadSignature: String {
+        let serverState = appModel.snapshot?
+            .serverSnapshot(for: threadKey.serverId)?
+            .transportState
+        let hasThread = appModel.threadSnapshot(for: effectiveThreadKey) != nil
+        return [
+            threadKey.serverId,
+            threadKey.threadId,
+            loadedThreadKey?.serverId ?? "",
+            loadedThreadKey?.threadId ?? "",
+            String(describing: serverState),
+            String(hasThread)
+        ].joined(separator: "|")
     }
 
     var body: some View {
@@ -1814,7 +2305,36 @@ private struct ConversationDestinationScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .ignoresSafeArea(.container, edges: .bottom)
-        .task(id: threadKey) {
+        .task(id: routeLoadSignature) {
+            await recoverConversationRoute()
+        }
+    }
+
+    private func recoverConversationRoute() async {
+        guard conversationThread == nil else { return }
+
+        LLog.info(
+            "conversation.route",
+            "loading conversation route",
+            fields: [
+                "serverId": threadKey.serverId,
+                "threadId": threadKey.threadId,
+                "serverState": String(describing: appModel.snapshot?.serverSnapshot(for: threadKey.serverId)?.transportState)
+            ]
+        )
+
+        appModel.activateThread(threadKey)
+
+        if appModel.snapshot?.serverSnapshot(for: threadKey.serverId)?.isConnected != true {
+            LLog.info(
+                "conversation.route",
+                "reconnecting route server before thread load",
+                fields: ["serverId": threadKey.serverId, "threadId": threadKey.threadId]
+            )
+            await appRuntime.reconnectServer(serverId: threadKey.serverId)
+        }
+
+        if appModel.threadSnapshot(for: effectiveThreadKey) == nil {
             os_signpost(
                 .event,
                 log: conversationRouteSignpostLog,
@@ -1823,17 +2343,27 @@ private struct ConversationDestinationScreen: View {
                 threadKey.serverId,
                 threadKey.threadId
             )
-            appModel.activateThread(threadKey)
-            if appModel.threadSnapshot(for: threadKey) == nil {
-                _ = await appModel.ensureThreadLoaded(key: threadKey)
+            if let loadedKey = await appModel.ensureThreadLoaded(key: threadKey) {
+                loadedThreadKey = loadedKey
+            } else {
+                LLog.warn(
+                    "conversation.route",
+                    "conversation route thread load still unresolved",
+                    fields: [
+                        "serverId": threadKey.serverId,
+                        "threadId": threadKey.threadId,
+                        "lastError": appModel.lastError ?? ""
+                    ]
+                )
             }
-            await appModel.loadConversationMetadataIfNeeded(serverId: threadKey.serverId)
-            if let thread = conversationThread,
-               let cwd = thread.info.cwd?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !cwd.isEmpty {
-                workDir = cwd
-                appState.currentCwd = cwd
-            }
+        }
+
+        await appModel.loadConversationMetadataIfNeeded(serverId: resolvedThreadKey.serverId)
+        if let thread = conversationThread,
+           let cwd = thread.info.cwd?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !cwd.isEmpty {
+            workDir = cwd
+            appState.currentCwd = cwd
         }
     }
 }

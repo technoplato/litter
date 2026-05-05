@@ -1,4 +1,4 @@
-#if targetEnvironment(macCatalyst)
+#if targetEnvironment(macCatalyst) || os(visionOS)
 import Foundation
 import Observation
 import SwiftUI
@@ -124,7 +124,7 @@ final class VoiceRuntimeController {
         throw NSError(
             domain: "Litter",
             code: 9999,
-            userInfo: [NSLocalizedDescriptionKey: "Voice not available on Catalyst"]
+            userInfo: [NSLocalizedDescriptionKey: "Voice not available on this platform"]
         )
     }
     func stopActiveVoiceSession() async {}

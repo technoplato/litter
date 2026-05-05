@@ -40,6 +40,9 @@ PATCHES_DIR := $(ROOT)/patches/codex
 IOS_DEPLOYMENT_TARGET ?= 18.0
 IOS_SIM_DEVICE ?= iPhone 17 Pro
 IOS_SCHEME ?= Litter
+XROS_DEPLOYMENT_TARGET ?= 2.0
+XROS_SIM_DEVICE ?= Apple Vision Pro
+VISION_SCHEME ?= LitterVisionSmoke
 XCODE_CONFIG ?= Debug
 CARGO_FEATURES ?=
 ANDROID_ABIS ?= arm64-v8a
@@ -129,6 +132,7 @@ PATCH_FILES := \
 	$(PATCHES_DIR)/ios-exec-hook.patch \
 	$(PATCHES_DIR)/client-controlled-handoff.patch \
 	$(PATCHES_DIR)/mobile-code-mode-stub.patch \
+	$(PATCHES_DIR)/visionos-pty-stub.patch \
 	$(PATCHES_DIR)/thread-read-permissions.patch
 
 BOUNDARY_SOURCES := \
@@ -162,9 +166,9 @@ ANDROID_RUST_SOURCES := $(shell find $(RUST_DIR) \
 
 $(shell mkdir -p $(STAMPS))
 
-.PHONY: all ios ios-sim ios-sim-fast ios-sim-run ios-device ios-device-fast ios-device-run ios-device-stop ios-run verify-ios-project catalyst catalyst-run catalyst-fast catalyst-fast-run mac-direct mac-direct-run mac-direct-fast mac-direct-fast-run \
+.PHONY: all ios ios-sim ios-sim-fast ios-sim-run ios-device ios-device-fast ios-device-run ios-device-stop ios-run verify-ios-project vision-sim-fast catalyst catalyst-run catalyst-fast catalyst-fast-run mac-direct mac-direct-run mac-direct-fast mac-direct-fast-run \
 	android android-fast android-tools android-emulator-fast android-emulator-run android-device-run android-release android-debug android-install android-emulator-install \
-	rust-ios rust-ios-package rust-ios-device-release rust-mac-release rust-ios-device-fast rust-ios-sim-fast rust-ios-macabi-fast rust-android rust-check rust-test rust-host-dev \
+	rust-ios rust-ios-package rust-ios-device-release rust-mac-release rust-ios-device-fast rust-ios-sim-fast rust-ios-macabi-fast rust-vision-sim-fast rust-android rust-check rust-test rust-host-dev \
 	bindings bindings-swift bindings-kotlin \
 	sync patch unpatch xcgen alpine-fs \
 	ios-build ios-build-sim ios-build-sim-fast ios-build-device ios-build-device-fast \
@@ -190,6 +194,17 @@ ios-sim: ios-build-sim
 ios-sim-fast: ios-build-sim-fast
 ios-device: ios-build-device
 ios-device-fast: ios-build-device-fast
+
+VISION_DERIVED_DATA := $(IOS_DIR)/build/vision-sim
+vision-sim-fast: rust-vision-sim-fast xcgen
+	@echo "==> Building $(VISION_SCHEME) for native visionOS Simulator..."
+	@cd $(IOS_DIR) && xcodebuild \
+		-project Litter.xcodeproj \
+		-scheme $(VISION_SCHEME) \
+		-configuration $(XCODE_CONFIG) \
+		-destination 'platform=visionOS Simulator,name=$(XROS_SIM_DEVICE)' \
+		-derivedDataPath $(VISION_DERIVED_DATA) \
+		build
 
 # Mac Catalyst build. Uses the same rust-ios-package (macabi arches)
 # + xcgen chain, but targets the `LitterMac` scheme and writes into a
@@ -387,6 +402,10 @@ rust-ios-macabi-fast: $(STAMP_SYNC)
 	@echo "==> Building Rust for fast Mac Catalyst iteration (raw macabi staticlib + headers, host arch only)..."
 	@cd $(ROOT) && $(DEV_CARGO_ENV) $(IOS_SCRIPTS)/build-rust.sh --preserve-current --fast-macabi $(CARGO_FEATURES)
 
+rust-vision-sim-fast: $(STAMP_SYNC)
+	@echo "==> Building Rust for fast native visionOS simulator iteration (raw staticlib + headers)..."
+	@cd $(ROOT) && XROS_DEPLOYMENT_TARGET=$(XROS_DEPLOYMENT_TARGET) $(DEV_CARGO_ENV) $(IOS_SCRIPTS)/build-rust.sh --preserve-current --fast-vision-sim $(CARGO_FEATURES)
+
 rust-check:
 	@echo "==> cargo check (host, shared crates)..."
 	@cd $(ROOT) && $(DEV_CARGO_ENV) cargo check --manifest-path $(RUST_DIR)/Cargo.toml -p codex-mobile-client
@@ -437,6 +456,7 @@ help:
 		'make rust-ios-sim-fast  fast Rust iOS simulator lane (raw staticlib only)' \
 		'make rust-ios-device-fast fast Rust iOS device lane (raw staticlib only)' \
 		'make rust-ios-macabi-fast fast Rust Mac Catalyst lane (host-arch macabi staticlib only)' \
+		'make vision-sim-fast    fast native visionOS simulator build' \
 		'make catalyst           full Mac Catalyst build (release+LTO macabi staticlib + xcodebuild)' \
 		'make catalyst-run       full Mac Catalyst build + launch' \
 		'make catalyst-fast      fast Mac Catalyst dev build (ios-dev profile, host arch)' \

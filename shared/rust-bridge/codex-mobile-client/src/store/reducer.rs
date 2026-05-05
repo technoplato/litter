@@ -1385,9 +1385,25 @@ impl AppStoreReducer {
     }
 
     pub fn note_server_direct_request_success(&self, server_id: &str) {
-        let mut snapshot = self.snapshot.write().expect("app store lock poisoned");
-        if let Some(server) = snapshot.servers.get_mut(server_id) {
+        let changed = {
+            let mut snapshot = self.snapshot.write().expect("app store lock poisoned");
+            let Some(server) = snapshot.servers.get_mut(server_id) else {
+                return;
+            };
+
             server.transport.last_direct_request_ok_at = Some(std::time::Instant::now());
+            if server.health == ServerHealthSnapshot::Connected {
+                false
+            } else {
+                server.health = ServerHealthSnapshot::Connected;
+                true
+            }
+        };
+
+        if changed {
+            self.emit(AppStoreUpdateRecord::ServerChanged {
+                server_id: server_id.to_string(),
+            });
         }
     }
 
@@ -3370,6 +3386,28 @@ mod tests {
             is_local: false,
             tls: false,
         }
+    }
+
+    #[test]
+    fn direct_request_success_marks_disconnected_server_connected() {
+        let reducer = AppStoreReducer::new();
+        let config = make_server_config("srv");
+        reducer.upsert_server(&config, ServerHealthSnapshot::Disconnected, false);
+        let mut updates = reducer.subscribe();
+
+        reducer.note_server_direct_request_success("srv");
+
+        assert_eq!(
+            reducer.snapshot().servers["srv"].health,
+            ServerHealthSnapshot::Connected
+        );
+        assert!(
+            drain_updates(&mut updates).iter().any(|update| matches!(
+                update,
+                AppStoreUpdateRecord::ServerChanged { server_id } if server_id == "srv"
+            )),
+            "direct request success should refresh home-visible server state"
+        );
     }
 
     #[test]

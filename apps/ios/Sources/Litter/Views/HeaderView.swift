@@ -165,7 +165,7 @@ struct HeaderView: View {
                     return LitterTheme.danger
                 }
             }
-            return server.account == nil ? .orange : LitterTheme.success
+            return server.requiresOpenaiAuth ? .orange : LitterTheme.success
         case .disconnected:
             return LitterTheme.danger
         case .unknown:
@@ -439,7 +439,7 @@ struct ConversationToolbarControls: View {
         guard let server, !server.isLocal else {
             return false
         }
-        guard server.account == nil else {
+        guard server.requiresOpenaiAuth else {
             return false
         }
         do {
@@ -741,7 +741,9 @@ private struct InAppSafariView: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
         let controller = SFSafariViewController(url: url)
+        #if !os(visionOS)
         controller.dismissButtonStyle = .close
+        #endif
         return controller
     }
 

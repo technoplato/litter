@@ -53,7 +53,7 @@ struct ExperimentalFeaturesView: View {
                     .tint(LitterTheme.accent)
                     .listRowBackground(LitterTheme.surface.opacity(0.6))
 
-                    #if DEBUG
+                    #if !os(visionOS) && DEBUG
                     NavigationLink {
                         ProximityPairView()
                     } label: {
@@ -74,7 +74,7 @@ struct ExperimentalFeaturesView: View {
                     .listRowBackground(LitterTheme.surface.opacity(0.6))
                     #endif
 
-                    #if !targetEnvironment(macCatalyst) && DEBUG
+                    #if !targetEnvironment(macCatalyst) && !os(visionOS) && DEBUG
                     NavigationLink {
                         UWBDebugView()
                     } label: {

@@ -59,6 +59,8 @@ struct HomeDashboardServer: Identifiable, Equatable {
     let statusLabel: String
     let statusColor: Color
     let statusDotState: StatusDotState
+    let requiresOpenaiAuth: Bool
+    let canStartThreads: Bool
     let agentRuntimes: [AgentRuntimeInfo]
 
     var deduplicationKey: String {
@@ -76,7 +78,7 @@ struct HomeDashboardServer: Identifiable, Equatable {
     }
 
     var canLaunchSessions: Bool {
-        health != .disconnected
+        canStartThreads
     }
 
     static func == (lhs: HomeDashboardServer, rhs: HomeDashboardServer) -> Bool {
@@ -89,6 +91,8 @@ struct HomeDashboardServer: Identifiable, Equatable {
             lhs.health == rhs.health &&
             lhs.sourceLabel == rhs.sourceLabel &&
             lhs.statusLabel == rhs.statusLabel &&
+            lhs.requiresOpenaiAuth == rhs.requiresOpenaiAuth &&
+            lhs.canStartThreads == rhs.canStartThreads &&
             lhs.agentRuntimes.map(agentRuntimeEqualityKey) == rhs.agentRuntimes.map(agentRuntimeEqualityKey)
     }
 }
@@ -162,6 +166,8 @@ enum HomeDashboardSupport {
                     statusLabel: server.statusLabel,
                     statusColor: server.statusColor,
                     statusDotState: server.statusDotState,
+                    requiresOpenaiAuth: server.requiresOpenaiAuth,
+                    canStartThreads: server.capabilities.canStartThreads,
                     agentRuntimes: server.agentRuntimes
                 )
             }
@@ -211,6 +217,8 @@ enum HomeDashboardSupport {
             statusLabel: AppServerHealth.disconnected.displayLabel,
             statusColor: AppServerHealth.disconnected.accentColor,
             statusDotState: .idle,
+            requiresOpenaiAuth: false,
+            canStartThreads: false,
             agentRuntimes: savedAgentRuntimes(for: saved)
         )
     }

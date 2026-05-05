@@ -387,6 +387,15 @@ struct GlassRectModifier: ViewModifier {
     var tint: Color?
 
     func body(content: Content) -> some View {
+        #if os(visionOS)
+        content
+            .background(LitterTheme.surfaceLight.opacity(0.9))
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius)
+                    .stroke((tint ?? LitterTheme.border).opacity(0.4), lineWidth: 1)
+            )
+        #else
         if #available(iOS 26.0, *) {
             if let tint {
                 content.glassEffect(.regular.tint(tint), in: .rect(cornerRadius: cornerRadius))
@@ -402,6 +411,7 @@ struct GlassRectModifier: ViewModifier {
                         .stroke((tint ?? LitterTheme.border).opacity(0.4), lineWidth: 1)
                 )
         }
+        #endif
     }
 }
 
@@ -409,6 +419,11 @@ struct GlassRoundedRectModifier: ViewModifier {
     var cornerRadius: CGFloat = 16
 
     func body(content: Content) -> some View {
+        #if os(visionOS)
+        content
+            .background(LitterTheme.surfaceLight)
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        #else
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: .rect(cornerRadius: cornerRadius))
         } else {
@@ -416,6 +431,7 @@ struct GlassRoundedRectModifier: ViewModifier {
                 .background(LitterTheme.surfaceLight)
                 .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         }
+        #endif
     }
 }
 
@@ -423,6 +439,11 @@ struct GlassCapsuleModifier: ViewModifier {
     var interactive: Bool = false
 
     func body(content: Content) -> some View {
+        #if os(visionOS)
+        content
+            .background(LitterTheme.surfaceLight)
+            .clipShape(Capsule())
+        #else
         if #available(iOS 26.0, *) {
             if interactive {
                 content.glassEffect(.regular.interactive(), in: .capsule)
@@ -434,11 +455,17 @@ struct GlassCapsuleModifier: ViewModifier {
                 .background(LitterTheme.surfaceLight)
                 .clipShape(Capsule())
         }
+        #endif
     }
 }
 
 struct GlassCircleModifier: ViewModifier {
     func body(content: Content) -> some View {
+        #if os(visionOS)
+        content
+            .background(LitterTheme.surfaceLight)
+            .clipShape(Circle())
+        #else
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular, in: .circle)
         } else {
@@ -446,6 +473,7 @@ struct GlassCircleModifier: ViewModifier {
                 .background(LitterTheme.surfaceLight)
                 .clipShape(Circle())
         }
+        #endif
     }
 }
 
@@ -457,11 +485,15 @@ struct GlassMorphContainer<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
+        #if os(visionOS)
+        content()
+        #else
         if #available(iOS 26.0, *) {
             GlassEffectContainer(spacing: spacing) { content() }
         } else {
             content()
         }
+        #endif
     }
 }
 
@@ -471,10 +503,14 @@ extension View {
     /// `matchedGeometryEffect` so the frame still tweens on older iOS.
     @ViewBuilder
     func glassMorphID(_ id: String, in namespace: Namespace.ID) -> some View {
+        #if os(visionOS)
+        self.matchedGeometryEffect(id: id, in: namespace)
+        #else
         if #available(iOS 26.0, *) {
             self.glassEffectID(id, in: namespace)
         } else {
             self.matchedGeometryEffect(id: id, in: namespace)
         }
+        #endif
     }
 }

@@ -56,7 +56,7 @@ struct HomeComposerView: View {
 
     private var attachSheetDetentHeight: CGFloat {
         let showsFile = LitterPlatform.isRegularSurface(horizontalSizeClass: horizontalSizeClass)
-        let showsCamera = !LitterPlatform.isCatalyst
+        let showsCamera = LitterPlatform.supportsCameraCapture
         let count = 1 + (showsFile ? 1 : 0) + (showsCamera ? 1 : 0)
         return count >= 3 ? 260 : 210
     }
@@ -165,10 +165,10 @@ struct HomeComposerView: View {
                     showAttachMenu = false
                     showFileImporter = true
                 } : nil,
-                onTakePhoto: LitterPlatform.isCatalyst ? nil : {
+                onTakePhoto: LitterPlatform.supportsCameraCapture ? {
                     showAttachMenu = false
                     showCamera = true
-                }
+                } : nil
             )
             .presentationDetents([.height(attachSheetDetentHeight)])
             .presentationDragIndicator(.visible)
@@ -216,6 +216,7 @@ struct HomeComposerView: View {
         guard !isSubmitting else { return }
         guard let project else {
             errorMessage = "Pick a project before sending."
+            LLog.warn("home.thread", "home composer send blocked without selected project")
             return
         }
 
@@ -225,7 +226,34 @@ struct HomeComposerView: View {
         Task {
             defer { isSubmitting = false }
             do {
+                if let server = appModel.snapshot?.serverSnapshot(for: project.serverId) {
+                    LLog.info(
+                        "home.thread",
+                        "home composer starting new thread",
+                        fields: [
+                            "serverId": project.serverId,
+                            "projectId": project.id,
+                            "cwd": project.cwd,
+                            "health": "\(server.health)",
+                            "transportState": "\(server.transportState)",
+                            "requiresOpenaiAuth": server.requiresOpenaiAuth,
+                            "hasAccount": server.account != nil,
+                            "canStartThreads": server.capabilities.canStartThreads
+                        ]
+                    )
+                } else {
+                    LLog.warn(
+                        "home.thread",
+                        "home composer send has no server snapshot",
+                        fields: ["serverId": project.serverId, "projectId": project.id, "cwd": project.cwd]
+                    )
+                }
                 guard try await appModel.ensureLocalAuthForThreadStart(serverId: project.serverId) else {
+                    LLog.info(
+                        "home.thread",
+                        "home composer send cancelled during auth gate",
+                        fields: ["serverId": project.serverId, "projectId": project.id]
+                    )
                     return
                 }
                 inputText = ""
@@ -253,6 +281,18 @@ struct HomeComposerView: View {
                         dynamicTools: appModel.localGenerativeUiToolSpecs(for: project.serverId)
                     )
                 )
+                LLog.info(
+                    "home.thread",
+                    "home composer startThread completed",
+                    fields: [
+                        "serverId": threadKey.serverId,
+                        "threadId": threadKey.threadId,
+                        "projectId": project.id,
+                        "cwd": project.cwd,
+                        "model": modelOverride ?? "",
+                        "effort": effortOverride?.wireValue ?? ""
+                    ]
+                )
                 RecentDirectoryStore.shared.record(path: project.cwd, for: project.serverId)
                 let preparedAttachment = image.flatMap(ConversationAttachmentSupport.prepareImage)
                 var additionalInputs: [AppUserInput] = []
@@ -279,9 +319,20 @@ struct HomeComposerView: View {
                 )
                 try await appModel.startTurn(key: threadKey, payload: payload)
                 await appModel.refreshThreadSnapshot(key: threadKey)
+                LLog.info(
+                    "home.thread",
+                    "home composer initial turn started",
+                    fields: ["serverId": threadKey.serverId, "threadId": threadKey.threadId]
+                )
                 onThreadCreated(threadKey)
             } catch {
                 errorMessage = error.localizedDescription
+                LLog.error(
+                    "home.thread",
+                    "home composer send failed",
+                    error: error,
+                    fields: ["serverId": project.serverId, "projectId": project.id, "cwd": project.cwd]
+                )
             }
         }
     }

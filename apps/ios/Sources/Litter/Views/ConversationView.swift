@@ -88,6 +88,14 @@ struct ConversationView: View {
             .supportsTurnPagination ?? false
     }
 
+    private var minigamePanelHeight: CGFloat {
+        #if os(visionOS)
+        320
+        #else
+        UIScreen.main.bounds.height * 0.4
+        #endif
+    }
+
     var body: some View {
         ConversationMessageList(
             items: items,
@@ -158,7 +166,7 @@ struct ConversationView: View {
                     onClose: { onMinigameDismiss?() },
                     onRetry: { onMinigameRetry?() }
                 )
-                .frame(height: UIScreen.main.bounds.height * 0.4)
+                .frame(height: minigamePanelHeight)
                 .padding(.horizontal, 8)
                 .padding(.bottom, max(bottomInset, 8))
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -710,7 +718,7 @@ private struct ConversationMessageList: View {
                 }
                 .id(activeThreadScopeID)
                 .scrollIndicators(.hidden)
-                .scrollDismissesKeyboard(.interactively)
+                .litterScrollDismissesKeyboardInteractively()
                 .coordinateSpace(name: Self.scrollCoordinateSpaceName)
                 .onScrollGeometryChange(for: CGFloat.self) { geometry in
                     max(0, geometry.contentSize.height - geometry.visibleRect.maxY)
@@ -3225,6 +3233,15 @@ struct TypingIndicator: View {
     }
 }
 
+#if os(visionOS)
+struct CameraView: View {
+    @Binding var image: UIImage?
+
+    var body: some View {
+        EmptyView()
+    }
+}
+#else
 struct CameraView: UIViewControllerRepresentable {
     @Binding var image: UIImage?
     @Environment(\.dismiss) private var dismiss
@@ -3256,6 +3273,7 @@ struct CameraView: UIViewControllerRepresentable {
         }
     }
 }
+#endif
 
 private struct SubagentBreadcrumbBar: View {
     let thread: AppThreadSnapshot
@@ -3505,6 +3523,15 @@ private struct TurnDebugOverlay: ViewModifier {
 }
 
 extension View {
+    @ViewBuilder
+    fileprivate func litterScrollDismissesKeyboardInteractively() -> some View {
+        #if os(visionOS)
+        self
+        #else
+        self.scrollDismissesKeyboard(.interactively)
+        #endif
+    }
+
     /// Applies `TurnDebugOverlay` only when debug settings opt into turn
     /// metrics. Reading the flag here — rather than inside the modifier's
     /// body — means the overlay node doesn't participate in the view tree

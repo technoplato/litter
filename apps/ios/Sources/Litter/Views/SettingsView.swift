@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var appModel
@@ -8,6 +9,8 @@ struct SettingsView: View {
     @AppStorage("fontFamily") private var fontFamily = FontFamilyOption.mono.rawValue
     @AppStorage("collapseTurns") private var collapseTurns = false
     @State private var showAddServer = false
+    @State private var diagnosticsExport: DiagnosticsExport?
+    @State private var diagnosticsError: String?
 
     private var localServer: AppServerSnapshot? {
         // Account management (ChatGPT login / API key) is local-only, always.
@@ -29,6 +32,7 @@ struct SettingsView: View {
                 LitterTheme.backgroundGradient.ignoresSafeArea()
                 Form {
                     supportSection
+                    diagnosticsSection
                     appearanceSection
                     fontSection
                     conversationSection
@@ -56,6 +60,17 @@ struct SettingsView: View {
             .environment(appModel)
             .environment(appState)
             .environment(\.textScale, textScale)
+        }
+        .sheet(item: $diagnosticsExport) { export in
+            DiagnosticsShareSheet(items: [export.url])
+        }
+        .alert("Diagnostics Export Failed", isPresented: Binding(
+            get: { diagnosticsError != nil },
+            set: { if !$0 { diagnosticsError = nil } }
+        )) {
+            Button("OK", role: .cancel) { diagnosticsError = nil }
+        } message: {
+            Text(diagnosticsError ?? "Unable to export diagnostics.")
         }
         }
     }
@@ -220,6 +235,74 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Diagnostics Section
+
+    private var diagnosticsSection: some View {
+        Section {
+            Button {
+                exportDiagnostics()
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "square.and.arrow.up")
+                        .foregroundColor(LitterTheme.accent)
+                        .frame(width: 20)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Export Diagnostics")
+                            .litterFont(.subheadline)
+                            .foregroundColor(LitterTheme.textPrimary)
+                        Text("Create a shareable app log")
+                            .litterFont(.caption)
+                            .foregroundColor(LitterTheme.textSecondary)
+                    }
+                    Spacer()
+                }
+            }
+            .listRowBackground(LitterTheme.surface.opacity(0.6))
+        } header: {
+            Text("Diagnostics")
+                .foregroundColor(LitterTheme.textSecondary)
+        }
+    }
+
+    private func exportDiagnostics() {
+        let activeThread: Any
+        if let key = appModel.snapshot?.activeThread {
+            activeThread = ["serverId": key.serverId, "threadId": key.threadId]
+        } else {
+            activeThread = NSNull()
+        }
+        let summary: [String: Any] = [
+            "selectedModel": appState.preferredModel,
+            "selectedReasoningEffort": appState.preferredReasoningEffort,
+            "activeThread": activeThread,
+            "servers": appModel.snapshot?.servers.map { server in
+                [
+                    "serverId": server.serverId,
+                    "displayName": server.displayName,
+                    "host": server.host,
+                    "port": Int(server.port),
+                    "isLocal": server.isLocal,
+                    "health": "\(server.health)",
+                    "transportState": "\(server.transportState)",
+                    "ipcState": "\(server.ipcState)",
+                    "requiresOpenaiAuth": server.requiresOpenaiAuth,
+                    "hasAccount": server.account != nil,
+                    "canStartThreads": server.capabilities.canStartThreads,
+                    "canBrowseDirectories": server.capabilities.canBrowseDirectories,
+                    "statusLabel": server.statusLabel
+                ] as [String: Any]
+            } ?? []
+        ]
+        do {
+            let url = try LLog.exportDiagnostics(summary: summary)
+            diagnosticsExport = DiagnosticsExport(url: url)
+            LLog.info("diagnostics", "diagnostics export prepared", fields: ["url": url.lastPathComponent])
+        } catch {
+            diagnosticsError = error.localizedDescription
+            LLog.error("diagnostics", "diagnostics export failed", error: error)
+        }
+    }
+
     // MARK: - Account Section (inline, no nested sheet)
 
     private var accountSection: some View {
@@ -288,6 +371,21 @@ struct SettingsView: View {
         }
     }
 
+}
+
+private struct DiagnosticsExport: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct DiagnosticsShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 private struct SettingsConnectionAccountSection: View {

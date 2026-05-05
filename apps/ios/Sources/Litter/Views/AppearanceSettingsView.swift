@@ -421,7 +421,11 @@ struct ThemePreviewBadge: View {
     static func renderToImage(backgroundHex: String, foregroundHex: String, accentHex: String) -> UIImage {
         let badge = ThemePreviewBadge(backgroundHex: backgroundHex, foregroundHex: foregroundHex, accentHex: accentHex)
         let renderer = ImageRenderer(content: badge)
+        #if os(visionOS)
+        renderer.scale = 2
+        #else
         renderer.scale = UIScreen.main.scale
+        #endif
         guard let cgImage = renderer.cgImage else { return UIImage() }
         return UIImage(cgImage: cgImage).withRenderingMode(.alwaysOriginal)
     }

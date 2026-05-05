@@ -15,15 +15,18 @@ GENERATED_HEADERS_DIR="$GENERATED_RUST_DIR/Headers"
 GENERATED_DEVICE_DIR="$GENERATED_RUST_DIR/ios-device"
 GENERATED_SIM_DIR="$GENERATED_RUST_DIR/ios-sim"
 GENERATED_MACABI_DIR="$GENERATED_RUST_DIR/ios-macabi"
+GENERATED_VISION_SIM_DIR="$GENERATED_RUST_DIR/vision-sim"
 BINDINGS_HASH_FILE="$GENERATED_RUST_DIR/.swift-bindings.hash"
 IOS_DEPLOYMENT_TARGET="${IOS_DEPLOYMENT_TARGET:-18.0}"
 MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-14.0}"
+XROS_DEPLOYMENT_TARGET="${XROS_DEPLOYMENT_TARGET:-2.0}"
 SUBMODULE_DIR="$REPO_DIR/shared/third_party/codex"
 IOS_CLANGXX_WRAPPER="$SCRIPT_DIR/ios-clangxx-wrapper.sh"
 PATCH_FILES=(
   "$REPO_DIR/patches/codex/ios-exec-hook.patch"
   "$REPO_DIR/patches/codex/client-controlled-handoff.patch"
   "$REPO_DIR/patches/codex/mobile-code-mode-stub.patch"
+  "$REPO_DIR/patches/codex/visionos-pty-stub.patch"
   "$REPO_DIR/patches/codex/thread-read-permissions.patch"
 )
 
@@ -34,6 +37,8 @@ SIM_ONLY=0
 FAST_SIM=0
 MACABI_ONLY=0
 FAST_MACABI=0
+VISION_SIM_ONLY=0
+FAST_VISION_SIM=0
 FORCE_BINDINGS=0
 SKIP_BINDINGS=0
 CARGO_FEATURES=""
@@ -94,6 +99,15 @@ for arg in "$@"; do
         exit 1
       fi
       ;;
+    --vision-sim-only)
+      VISION_SIM_ONLY=1
+      ;;
+    --fast-vision-sim)
+      FAST_VISION_SIM=1
+      VISION_SIM_ONLY=1
+      PROFILE="ios-dev"
+      CARGO_PROFILE_FLAG="--profile ios-dev"
+      ;;
     --force-bindings)
       FORCE_BINDINGS=1
       ;;
@@ -104,7 +118,7 @@ for arg in "$@"; do
       CARGO_FEATURES="--features rpc-trace"
       ;;
     *)
-      echo "usage: $(basename "$0") [--preserve-current|--recorded-gitlink] [--device-only] [--fast-device] [--fast-sim] [--macabi-only] [--fast-macabi] [--force-bindings] [--skip-bindings] [--rpc-trace]" >&2
+      echo "usage: $(basename "$0") [--preserve-current|--recorded-gitlink] [--device-only] [--fast-device] [--fast-sim] [--macabi-only] [--fast-macabi] [--vision-sim-only] [--fast-vision-sim] [--force-bindings] [--skip-bindings] [--rpc-trace]" >&2
       exit 1
       ;;
   esac
@@ -135,7 +149,7 @@ cleanup_patch() {
 
 trap cleanup_patch EXIT
 
-mkdir -p "$FRAMEWORKS_DIR" "$GENERATED_HEADERS_DIR" "$GENERATED_DEVICE_DIR" "$GENERATED_SIM_DIR" "$GENERATED_MACABI_DIR"
+mkdir -p "$FRAMEWORKS_DIR" "$GENERATED_HEADERS_DIR" "$GENERATED_DEVICE_DIR" "$GENERATED_SIM_DIR" "$GENERATED_MACABI_DIR" "$GENERATED_VISION_SIM_DIR"
 
 if [ -z "${RUSTC_WRAPPER:-}" ] && command -v sccache >/dev/null 2>&1; then
   export RUSTC_WRAPPER="$(command -v sccache)"
@@ -145,8 +159,10 @@ export CXX_aarch64_apple_ios="$IOS_CLANGXX_WRAPPER"
 export CXX_aarch64_apple_ios_sim="$IOS_CLANGXX_WRAPPER"
 export CXX_aarch64_apple_ios_macabi="$IOS_CLANGXX_WRAPPER"
 export CXX_x86_64_apple_ios_macabi="$IOS_CLANGXX_WRAPPER"
+export CXX_aarch64_apple_visionos_sim="$IOS_CLANGXX_WRAPPER"
 export IPHONEOS_DEPLOYMENT_TARGET="$IOS_DEPLOYMENT_TARGET"
 export MACOSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET"
+export XROS_DEPLOYMENT_TARGET="$XROS_DEPLOYMENT_TARGET"
 
 # bindgen 0.70 maps `aarch64-apple-ios-sim` -> `arm64-apple-ios-sim`, which
 # clang rejects ("version 'sim' in target triple ... is invalid"). The correct
@@ -156,6 +172,11 @@ export MACOSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET"
 IPHONESIM_SDK="$(xcrun --sdk iphonesimulator --show-sdk-path 2>/dev/null || true)"
 if [ -n "$IPHONESIM_SDK" ]; then
   export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios_sim="--target=arm64-apple-ios${IOS_DEPLOYMENT_TARGET}-simulator -isysroot ${IPHONESIM_SDK}"
+fi
+
+XRSIM_SDK="$(xcrun --sdk xrsimulator --show-sdk-path 2>/dev/null || true)"
+if [ -n "$XRSIM_SDK" ]; then
+  export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_visionos_sim="--target=arm64-apple-xros${XROS_DEPLOYMENT_TARGET}-simulator -isysroot ${XRSIM_SDK}"
 fi
 
 bindings_inputs() {
@@ -243,6 +264,11 @@ copy_macabi_artifact() {
     -output "$GENERATED_MACABI_DIR/libcodex_mobile_client.a"
 }
 
+copy_vision_sim_artifact() {
+  cp "$CARGO_TARGET_DIR_EFFECTIVE/aarch64-apple-visionos-sim/$PROFILE/libcodex_mobile_client.a" \
+    "$GENERATED_VISION_SIM_DIR/libcodex_mobile_client.a"
+}
+
 echo "==> Preparing codex submodule..."
 "$SCRIPT_DIR/sync-codex.sh" "$SYNC_MODE"
 
@@ -253,6 +279,8 @@ if [ "$DEVICE_ONLY" -eq 1 ]; then
   rustup target add aarch64-apple-ios
 elif [ "$SIM_ONLY" -eq 1 ]; then
   rustup target add aarch64-apple-ios-sim
+elif [ "$VISION_SIM_ONLY" -eq 1 ]; then
+  echo "==> Using build-std for aarch64-apple-visionos-sim (rustup has no stable prebuilt std target yet)"
 elif [ "$MACABI_ONLY" -eq 1 ]; then
   if [ "$FAST_MACABI" -eq 1 ]; then
     rustup target add "$MACABI_HOST_TARGET"
@@ -306,6 +334,12 @@ elif [ "$MACABI_ONLY" -eq 1 ]; then
 
     copy_macabi_artifact
   fi
+elif [ "$VISION_SIM_ONLY" -eq 1 ]; then
+  echo "==> Building codex-mobile-client for aarch64-apple-visionos-sim ($PROFILE)..."
+  RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--cfg apple_targets --cfg bsd" \
+    RUSTC_BOOTSTRAP=1 \
+    cargo rustc -Z build-std=std,panic_abort --manifest-path "$RUST_BRIDGE_DIR/Cargo.toml" -p codex-mobile-client $CARGO_PROFILE_FLAG --target aarch64-apple-visionos-sim --crate-type staticlib $CARGO_FEATURES
+  copy_vision_sim_artifact
 else
   # Build device and simulator targets in parallel
   echo "==> Building codex-mobile-client for device, simulator, and Catalyst macabi targets ($PROFILE) in parallel..."
@@ -384,6 +418,18 @@ if [ "$MACABI_ONLY" -eq 1 ]; then
     echo "==> Mac Catalyst (macabi) build complete"
   fi
   echo "==> Macabi staticlib: $GENERATED_MACABI_DIR/libcodex_mobile_client.a"
+  echo "==> Headers: $GENERATED_HEADERS_DIR"
+  echo "==> Swift bindings: $UNIFFI_OUT"
+  exit 0
+fi
+
+if [ "$VISION_SIM_ONLY" -eq 1 ]; then
+  if [ "$FAST_VISION_SIM" -eq 1 ]; then
+    echo "==> Fast visionOS simulator build complete"
+  else
+    echo "==> visionOS simulator build complete"
+  fi
+  echo "==> visionOS simulator staticlib: $GENERATED_VISION_SIM_DIR/libcodex_mobile_client.a"
   echo "==> Headers: $GENERATED_HEADERS_DIR"
   echo "==> Swift bindings: $UNIFFI_OUT"
   exit 0

@@ -93,6 +93,9 @@ final class TipJarStore {
     }
 
     func purchase(_ tier: TipTier) async {
+        #if os(visionOS)
+        purchaseState = .failed("Tips are not available on visionOS yet")
+        #else
         guard let product = tier.product else {
             purchaseState = .failed("Tips are not available right now")
             return
@@ -119,6 +122,7 @@ final class TipJarStore {
         } catch {
             purchaseState = .failed(error.localizedDescription)
         }
+        #endif
     }
 
     func restorePurchases() async {

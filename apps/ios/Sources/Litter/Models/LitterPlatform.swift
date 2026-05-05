@@ -9,6 +9,12 @@ enum LitterPlatform {
     static let isCatalyst = false
 #endif
 
+#if os(visionOS)
+    static let isVisionOS = true
+#else
+    static let isVisionOS = false
+#endif
+
     /// `true` only on the unsandboxed Mac Catalyst lane (Developer ID
     /// notarized .dmg). Sandboxed Catalyst (Mac App Store) always sets
     /// `APP_SANDBOX_CONTAINER_ID`, so its absence on a Catalyst process
@@ -19,11 +25,12 @@ enum LitterPlatform {
         return ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] == nil
     }()
 
-    static let supportsLocalRuntime = !isCatalyst
-    static let supportsVoiceRuntime = !isCatalyst
+    static let supportsLocalRuntime = !isCatalyst && !isVisionOS
+    static let supportsVoiceRuntime = !isCatalyst && !isVisionOS
+    static let supportsCameraCapture = !isCatalyst && !isVisionOS
 
     static func bootstrapLocalRuntimeIfNeeded() {
-#if !targetEnvironment(macCatalyst)
+#if !targetEnvironment(macCatalyst) && !os(visionOS)
         migrateWorkDirIfHostPath()
         let fm = FileManager.default
         guard let bundleFs = Bundle.main.url(forResource: "fs", withExtension: nil) else {
@@ -64,7 +71,7 @@ enum LitterPlatform {
     }
 
     static func defaultLocalWorkingDirectory() -> String {
-#if targetEnvironment(macCatalyst)
+#if targetEnvironment(macCatalyst) || os(visionOS)
         return NSHomeDirectory()
 #else
         return ishDefaultCwd()
@@ -72,7 +79,9 @@ enum LitterPlatform {
     }
 
     static func localRuntimeDisplayName() -> String {
-#if targetEnvironment(macCatalyst)
+#if os(visionOS)
+        return "Apple Vision Pro"
+#elseif targetEnvironment(macCatalyst)
         for candidate in [
             ProcessInfo.processInfo.hostName,
             ProcessInfo.processInfo.environment["HOSTNAME"],
@@ -108,6 +117,6 @@ enum LitterPlatform {
 #endif
 
     static func isRegularSurface(horizontalSizeClass: UserInterfaceSizeClass?) -> Bool {
-        isCatalyst || horizontalSizeClass == .regular
+        isCatalyst || isVisionOS || horizontalSizeClass == .regular
     }
 }

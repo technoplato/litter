@@ -47,7 +47,9 @@ struct ConversationComposerTextView: UIViewRepresentable {
         textView.smartQuotesType = .default
         textView.smartDashesType = .default
         textView.smartInsertDeleteType = .default
+        #if !os(visionOS)
         textView.keyboardDismissMode = .interactive
+        #endif
         textView.showsVerticalScrollIndicator = false
         textView.alwaysBounceVertical = false
         textView.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

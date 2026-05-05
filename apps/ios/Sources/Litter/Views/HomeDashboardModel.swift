@@ -25,6 +25,14 @@ final class HomeDashboardModel {
     var selectedServerId: String? {
         didSet {
             if oldValue != selectedServerId {
+                LLog.info(
+                    "home.selection",
+                    "selected server changed",
+                    fields: [
+                        "oldServerId": oldValue ?? "",
+                        "serverId": selectedServerId ?? ""
+                    ]
+                )
                 SavedProjectStore.selectedServerId = selectedServerId
                 if selectedServerId != nil {
                     userClearedSelection = false
@@ -40,6 +48,16 @@ final class HomeDashboardModel {
     var selectedProject: AppProject? {
         didSet {
             if oldValue?.id != selectedProject?.id {
+                LLog.info(
+                    "home.selection",
+                    "selected project changed",
+                    fields: [
+                        "oldProjectId": oldValue?.id ?? "",
+                        "projectId": selectedProject?.id ?? "",
+                        "serverId": selectedProject?.serverId ?? "",
+                        "cwd": selectedProject?.cwd ?? ""
+                    ]
+                )
                 SavedProjectStore.selectedProjectId = selectedProject?.id
             }
         }
@@ -139,6 +157,14 @@ final class HomeDashboardModel {
     /// Clear the active scope so the tasks list shows sessions from every
     /// connected server.
     func clearScope() {
+        LLog.info(
+            "home.selection",
+            "clearing home server/project scope",
+            fields: [
+                "serverId": selectedServerId ?? "",
+                "projectId": selectedProject?.id ?? ""
+            ]
+        )
         userClearedSelection = true
         selectedServerId = nil
         selectedProject = nil
@@ -230,10 +256,33 @@ final class HomeDashboardModel {
         // we do not auto-select the first connected server.
         if let current = selectedServerId,
            !connectedServers.contains(where: { $0.id == current && $0.canLaunchSessions }) {
+            LLog.warn(
+                "home.lifecycle",
+                "selected server is no longer launchable; clearing scope",
+                fields: [
+                    "serverId": current,
+                    "connectedServers": connectedServers.map {
+                        "\($0.id):health=\($0.health):canStart=\($0.canStartThreads):auth=\($0.requiresOpenaiAuth)"
+                    }
+                ]
+            )
             selectedServerId = nil
         }
 
         reconcileSelectedProject()
+        LLog.trace(
+            "home.lifecycle",
+            "dashboard state refreshed",
+            fields: [
+                "serverCount": connectedServers.count,
+                "launchableServerIds": connectedServers.filter(\.canLaunchSessions).map(\.id),
+                "projectCount": projects.count,
+                "recentSessionCount": recentSessions.count,
+                "allSessionCount": allSessions.count,
+                "selectedServerId": selectedServerId ?? "",
+                "selectedProjectId": selectedProject?.id ?? ""
+            ]
+        )
     }
 
     private func reloadThreadPreferences() {
@@ -243,6 +292,9 @@ final class HomeDashboardModel {
 
     private func reconcileSelectedProject() {
         guard let serverId = selectedServerId else {
+            if selectedProject != nil {
+                LLog.info("home.selection", "clearing selected project because no server is selected")
+            }
             selectedProject = nil
             return
         }
@@ -253,17 +305,46 @@ final class HomeDashboardModel {
         // isn't in the derived list yet, e.g. a freshly-picked directory).
         if let current = selectedProject, current.serverId == serverId {
             if let refreshed = serverProjects.first(where: { $0.id == current.id }) {
+                LLog.trace(
+                    "home.selection",
+                    "refreshing selected project from derived project list",
+                    fields: ["projectId": refreshed.id, "serverId": serverId, "cwd": refreshed.cwd]
+                )
                 selectedProject = refreshed
+            } else {
+                LLog.trace(
+                    "home.selection",
+                    "preserving synthetic selected project",
+                    fields: ["projectId": current.id, "serverId": serverId, "cwd": current.cwd]
+                )
             }
             return
         }
 
         if let persistedId = SavedProjectStore.selectedProjectId,
            let match = serverProjects.first(where: { $0.id == persistedId }) {
+            LLog.info(
+                "home.selection",
+                "restoring persisted selected project",
+                fields: ["projectId": match.id, "serverId": serverId, "cwd": match.cwd]
+            )
             selectedProject = match
             return
         }
 
+        if let first = serverProjects.first {
+            LLog.info(
+                "home.selection",
+                "selecting first project for selected server",
+                fields: ["projectId": first.id, "serverId": serverId, "cwd": first.cwd]
+            )
+        } else {
+            LLog.info(
+                "home.selection",
+                "selected server has no derived projects yet",
+                fields: ["serverId": serverId]
+            )
+        }
         selectedProject = serverProjects.first
     }
 
@@ -338,6 +419,11 @@ final class HomeDashboardModel {
     /// project locally and select it. It will appear in `projects` naturally
     /// once the first thread is created.
     func selectFreshProject(serverId: String, cwd: String) {
+        LLog.info(
+            "home.selection",
+            "selecting fresh project from directory picker",
+            fields: ["serverId": serverId, "cwd": cwd]
+        )
         selectedServerId = serverId
         let id = projectIdFor(serverId: serverId, cwd: cwd)
         if let existing = projects.first(where: { $0.id == id }) {

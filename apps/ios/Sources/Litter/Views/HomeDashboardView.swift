@@ -38,6 +38,7 @@ struct HomeDashboardView: View {
     let onPinThread: (ThreadKey) -> Void
     let onUnpinThread: (ThreadKey) -> Void
     let onHideThread: (ThreadKey) -> Void
+    var onOpenThreadWindow: ((ThreadKey) -> Void)? = nil
     /// Sidebar-only: fired when the user taps the "+" in the toolbar.
     var onNewThread: (() -> Void)? = nil
     /// Resume a single thread so the connection has a live listener. Dashboard
@@ -536,6 +537,7 @@ struct HomeDashboardView: View {
                         onHide: { key in onHideThread(key) },
                         onPin: { key in onPinThread(key) },
                         onUnpin: { key in onUnpinThread(key) },
+                        onOpenWindow: { key in onOpenThreadWindow?(key) },
                         onCancelTurn: { session in
                             cancellingKeys.insert(hydrationId(session.key))
                             Task { await onCancelThread?(session.key) }
@@ -1059,9 +1061,13 @@ struct SessionCanvasLine: View {
     /// height so the user can actually read it.
     private var responsePreviewMaxHeight: CGFloat {
         if zoomLevel >= 4 { return .infinity }
+        #if os(visionOS)
+        let screenHeight: CGFloat = 800
+        #else
         let screenHeight = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .first?.screen.bounds.height ?? 800
+        #endif
         return screenHeight * 0.25
     }
 

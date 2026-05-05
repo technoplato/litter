@@ -1,0 +1,177 @@
+diff --git a/codex-rs/utils/pty/Cargo.toml b/codex-rs/utils/pty/Cargo.toml
+index 7196cf531..e40d0ccb2 100644
+--- a/codex-rs/utils/pty/Cargo.toml
++++ b/codex-rs/utils/pty/Cargo.toml
+@@ -9,12 +9,14 @@ workspace = true
+ 
+ [dependencies]
+ anyhow = { workspace = true }
+-portable-pty = { workspace = true }
+ tokio = { workspace = true, features = ["io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+ 
+ [dev-dependencies]
+ pretty_assertions = { workspace = true }
+ 
++[target.'cfg(not(target_os = "visionos"))'.dependencies]
++portable-pty = { workspace = true }
++
+ [target.'cfg(windows)'.dependencies]
+ filedescriptor = "0.8.3"
+ lazy_static = { workspace = true }
+diff --git a/codex-rs/utils/pty/src/lib.rs b/codex-rs/utils/pty/src/lib.rs
+index f52415665..1f18904ab 100644
+--- a/codex-rs/utils/pty/src/lib.rs
++++ b/codex-rs/utils/pty/src/lib.rs
+@@ -1,7 +1,10 @@
+ pub mod pipe;
+ mod process;
+ pub mod process_group;
++#[cfg(not(target_os = "visionos"))]
+ pub mod pty;
++#[cfg(target_os = "visionos")]
++pub mod pty_unsupported;
+ #[cfg(test)]
+ mod tests;
+ #[cfg(windows)]
+@@ -30,8 +33,16 @@ pub type ExecCommandSession = ProcessHandle;
+ /// Backwards-compatible alias for SpawnedProcess.
+ pub type SpawnedPty = SpawnedProcess;
+ /// Report whether ConPTY is available on this platform (Windows only).
++#[cfg(not(target_os = "visionos"))]
+ pub use pty::conpty_supported;
++#[cfg(target_os = "visionos")]
++pub use pty_unsupported as pty;
++#[cfg(target_os = "visionos")]
++pub use pty_unsupported::conpty_supported;
+ /// Spawn a process attached to a PTY for interactive use.
++#[cfg(not(target_os = "visionos"))]
+ pub use pty::spawn_process as spawn_pty_process;
++#[cfg(target_os = "visionos")]
++pub use pty_unsupported::spawn_process as spawn_pty_process;
+ #[cfg(windows)]
+ pub use win::conpty::RawConPty;
+diff --git a/codex-rs/utils/pty/src/process.rs b/codex-rs/utils/pty/src/process.rs
+index a171cdd7a..14fea8629 100644
+--- a/codex-rs/utils/pty/src/process.rs
++++ b/codex-rs/utils/pty/src/process.rs
+@@ -7,8 +7,11 @@ use std::sync::Mutex as StdMutex;
+ use std::sync::atomic::AtomicBool;
+ 
+ use anyhow::anyhow;
++#[cfg(not(target_os = "visionos"))]
+ use portable_pty::MasterPty;
++#[cfg(not(target_os = "visionos"))]
+ use portable_pty::PtySize;
++#[cfg(not(target_os = "visionos"))]
+ use portable_pty::SlavePty;
+ use tokio::sync::broadcast;
+ use tokio::sync::mpsc;
+@@ -33,6 +36,7 @@ impl Default for TerminalSize {
+     }
+ }
+ 
++#[cfg(not(target_os = "visionos"))]
+ impl From<TerminalSize> for PtySize {
+     fn from(value: TerminalSize) -> Self {
+         Self {
+@@ -51,6 +55,7 @@ pub(crate) trait PtyHandleKeepAlive: Send {}
+ impl<T: Send + ?Sized> PtyHandleKeepAlive for T {}
+ 
+ pub(crate) enum PtyMasterHandle {
++    #[cfg(not(target_os = "visionos"))]
+     Resizable(Box<dyn MasterPty + Send>),
+     #[cfg(unix)]
+     Opaque {
+@@ -60,6 +65,7 @@ pub(crate) enum PtyMasterHandle {
+ }
+ 
+ pub struct PtyHandles {
++    #[cfg(not(target_os = "visionos"))]
+     pub _slave: Option<Box<dyn SlavePty + Send>>,
+     pub(crate) _master: PtyMasterHandle,
+ }
+@@ -158,6 +164,7 @@ impl ProcessHandle {
+                 .map_err(|_| anyhow!("failed to lock PTY handles"))?;
+             if let Some(handles) = handles.as_ref() {
+                 return match &handles._master {
++                    #[cfg(not(target_os = "visionos"))]
+                     PtyMasterHandle::Resizable(master) => master.resize(size.into()),
+                     #[cfg(unix)]
+                     PtyMasterHandle::Opaque { raw_fd, .. } => resize_raw_pty(*raw_fd, size),
+diff --git a/codex-rs/utils/pty/src/pty_unsupported.rs b/codex-rs/utils/pty/src/pty_unsupported.rs
+new file mode 100644
+index 000000000..26dcb13bb
+--- /dev/null
++++ b/codex-rs/utils/pty/src/pty_unsupported.rs
+@@ -0,0 +1,71 @@
++use std::collections::HashMap;
++#[cfg(unix)]
++use std::os::fd::RawFd;
++use std::path::Path;
++
++use anyhow::Result;
++
++use crate::process::SpawnedProcess;
++use crate::process::TerminalSize;
++
++/// Native visionOS apps cannot host Codex's local interactive PTY backend.
++pub fn conpty_supported() -> bool {
++    false
++}
++
++/// Native visionOS apps are remote clients only; interactive local PTY spawn is unavailable.
++pub async fn spawn_process(
++    program: &str,
++    args: &[String],
++    cwd: &Path,
++    env: &HashMap<String, String>,
++    arg0: &Option<String>,
++    size: TerminalSize,
++) -> Result<SpawnedProcess> {
++    spawn_process_with_inherited_fds(program, args, cwd, env, arg0, size, &[]).await
++}
++
++/// Native visionOS apps are remote clients only; interactive local PTY spawn is unavailable.
++pub async fn spawn_process_with_inherited_fds(
++    _program: &str,
++    _args: &[String],
++    _cwd: &Path,
++    _env: &HashMap<String, String>,
++    _arg0: &Option<String>,
++    _size: TerminalSize,
++    _inherited_fds: &[i32],
++) -> Result<SpawnedProcess> {
++    anyhow::bail!("PTY process spawning is not supported on native visionOS");
++}
++
++#[cfg(unix)]
++pub(crate) fn close_inherited_fds_except(preserved_fds: &[RawFd]) {
++    if let Ok(dir) = std::fs::read_dir("/dev/fd") {
++        let mut fds = Vec::new();
++        for entry in dir {
++            let num = entry
++                .ok()
++                .map(|entry| entry.file_name())
++                .and_then(|name| name.into_string().ok())
++                .and_then(|name| name.parse::<RawFd>().ok());
++            if let Some(num) = num {
++                if num <= 2 || preserved_fds.contains(&num) {
++                    continue;
++                }
++                let flags = unsafe { libc::fcntl(num, libc::F_GETFD) };
++                if flags == -1 || flags & libc::FD_CLOEXEC != 0 {
++                    continue;
++                }
++                fds.push(num);
++            }
++        }
++        for fd in fds {
++            unsafe {
++                libc::close(fd);
++            }
++        }
++    }
++}
++
++#[cfg(not(unix))]
++pub(crate) fn close_inherited_fds_except(_preserved_fds: &[i32]) {}

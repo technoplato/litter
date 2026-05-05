@@ -131,7 +131,7 @@ struct ConversationComposerModalCoordinator<Content: View>: View {
 
     private var attachSheetDetentHeight: CGFloat {
         let showsFile = LitterPlatform.isRegularSurface(horizontalSizeClass: horizontalSizeClass)
-        let showsCamera = !LitterPlatform.isCatalyst
+        let showsCamera = LitterPlatform.supportsCameraCapture
         let count = 1 + (showsFile ? 1 : 0) + (showsCamera ? 1 : 0)
         return count >= 3 ? 260 : 210
     }
@@ -148,10 +148,10 @@ struct ConversationComposerModalCoordinator<Content: View>: View {
                         showAttachMenu = false
                         showFileImporter = true
                     } : nil,
-                    onTakePhoto: LitterPlatform.isCatalyst ? nil : {
-                        showAttachMenu = false
-                        showCamera = true
-                    }
+                onTakePhoto: LitterPlatform.supportsCameraCapture ? {
+                    showAttachMenu = false
+                    showCamera = true
+                } : nil
                 )
                 .presentationDetents([.height(attachSheetDetentHeight)])
                 .presentationDragIndicator(.visible)
@@ -170,10 +170,10 @@ struct ConversationComposerModalCoordinator<Content: View>: View {
                 guard let item else { return }
                 Task { await onLoadSelectedPhoto(item) }
             }
-            .fullScreenCover(isPresented: $showCamera) {
-                CameraView(image: $attachedImage)
-                    .ignoresSafeArea()
-            }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraView(image: $attachedImage)
+                .ignoresSafeArea()
+        }
             .sheet(isPresented: $showModelSelector) {
                 ModelSelectorSheet(
                     models: snapshot.availableModels,

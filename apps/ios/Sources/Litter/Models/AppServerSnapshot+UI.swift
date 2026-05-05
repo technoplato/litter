@@ -70,7 +70,7 @@ extension AppServerSnapshot {
         if let connectionProgressLabel {
             return connectionProgressLabel
         }
-        if transportState == .connected, !isLocal, account == nil {
+        if transportState == .connected, !isLocal, requiresOpenaiAuth {
             return "Sign in required"
         }
         if transportState == .connected, ipcState == .disconnected,
@@ -90,7 +90,7 @@ extension AppServerSnapshot {
         if connectionProgressLabel != nil {
             return LitterTheme.accent
         }
-        if transportState == .connected, !isLocal, account == nil {
+        if transportState == .connected, !isLocal, requiresOpenaiAuth {
             return .orange
         }
         if transportState == .connected, ipcState == .disconnected,
@@ -112,7 +112,7 @@ extension AppServerSnapshot {
         if connectionProgressLabel != nil {
             return .pending
         }
-        if transportState == .connected, !isLocal, account == nil {
+        if transportState == .connected, !isLocal, requiresOpenaiAuth {
             return .pending
         }
         if transportState == .connected, ipcState == .disconnected,

@@ -420,6 +420,9 @@ struct AlleycatAddServerSheet: View {
     }
 
     private func requestCameraAndScan() {
+        #if os(visionOS)
+        cameraDenied = true
+        #else
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         switch status {
         case .authorized:
@@ -439,6 +442,7 @@ struct AlleycatAddServerSheet: View {
         @unknown default:
             cameraDenied = true
         }
+        #endif
     }
 
     private func openAppSettings() {
@@ -471,6 +475,29 @@ struct AlleycatAddServerSheet: View {
 
 // MARK: - QR Scanner
 
+#if os(visionOS)
+private struct QRCaptureSheet: View {
+    let onScan: (String) -> Void
+    let onCancel: () -> Void
+    let onPermissionDenied: () -> Void
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "qrcode.viewfinder")
+                .font(.system(size: 40, weight: .semibold))
+                .foregroundColor(LitterTheme.accent)
+            Text("QR scanning is not available on visionOS.")
+                .litterFont(.subheadline)
+                .foregroundColor(LitterTheme.textPrimary)
+            Button("Cancel", action: onCancel)
+                .foregroundColor(LitterTheme.accent)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LitterTheme.backgroundGradient)
+        .onAppear(perform: onPermissionDenied)
+    }
+}
+#else
 private struct QRCaptureSheet: UIViewControllerRepresentable {
     let onScan: (String) -> Void
     let onCancel: () -> Void
@@ -607,3 +634,4 @@ private final class QRScannerViewController: UIViewController, AVCaptureMetadata
         }
     }
 }
+#endif

@@ -753,6 +753,7 @@ where
 {
     let mut normalized = value.clone();
     let legacy_permission_profile = normalize_legacy_permission_profile_fields(&mut normalized);
+    normalize_missing_approvals_reviewer_fields(&mut normalized);
     normalize_empty_cwd_fields(&mut normalized, None);
     normalize_default_service_tier(&mut normalized);
     normalize_dynamic_tool_content_item_aliases(&mut normalized);
@@ -765,6 +766,35 @@ where
         serde_json::from_value(normalized)
     };
     (parsed, legacy_permission_profile)
+}
+
+fn normalize_missing_approvals_reviewer_fields(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::Object(map) => {
+            // Pre-approvals-reviewer app-servers returned the active approval
+            // policy but did not include the reviewer field. The historical
+            // behavior maps to explicit user review.
+            if map.contains_key("thread")
+                && map.contains_key("approvalPolicy")
+                && map.contains_key("sandbox")
+                && !map.contains_key("approvalsReviewer")
+            {
+                map.insert(
+                    "approvalsReviewer".to_string(),
+                    serde_json::Value::String("user".to_string()),
+                );
+            }
+            for child in map.values_mut() {
+                normalize_missing_approvals_reviewer_fields(child);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for child in items {
+                normalize_missing_approvals_reviewer_fields(child);
+            }
+        }
+        _ => {}
+    }
 }
 
 fn normalize_empty_cwd_fields(value: &mut serde_json::Value, inherited_base: Option<&Path>) {
@@ -1797,6 +1827,81 @@ mod tests {
             deserialize_typed_response(&payload).expect("thread/resume should deserialize");
 
         assert_eq!(parsed.service_tier, None);
+    }
+
+    #[test]
+    fn deserialize_typed_response_accepts_legacy_missing_approvals_reviewer() {
+        let payload = json!({
+            "model": "gpt-5.5",
+            "modelProvider": "openai-custom",
+            "serviceTier": null,
+            "approvalPolicy": "on-request",
+            "sandbox": { "type": "workspaceWrite", "writableRoots": ["/tmp"] },
+            "permissionProfile": { "type": "disabled" },
+            "cwd": "/tmp",
+            "instructionSources": [],
+            "reasoningEffort": "xhigh",
+            "thread": {
+                "id": "thread-1",
+                "preview": "hello",
+                "ephemeral": false,
+                "modelProvider": "openai-custom",
+                "createdAt": 1,
+                "updatedAt": 2,
+                "status": { "type": "notLoaded" },
+                "path": "/tmp/thread.jsonl",
+                "cwd": "/tmp",
+                "cliVersion": "0.112.0",
+                "source": "appServer",
+                "agentNickname": null,
+                "agentRole": null,
+                "gitInfo": null,
+                "name": null,
+                "turns": []
+            }
+        });
+
+        let parsed: upstream::ThreadResumeResponse =
+            deserialize_typed_response(&payload).expect("legacy thread/resume should deserialize");
+
+        assert_eq!(parsed.approvals_reviewer, upstream::ApprovalsReviewer::User);
+    }
+
+    #[test]
+    fn deserialize_typed_response_accepts_legacy_thread_start_missing_approvals_reviewer() {
+        let payload = json!({
+            "model": "gpt-5.5",
+            "modelProvider": "openai-custom",
+            "serviceTier": null,
+            "approvalPolicy": "on-request",
+            "sandbox": { "type": "workspaceWrite", "writableRoots": ["/tmp"] },
+            "cwd": "/tmp",
+            "instructionSources": [],
+            "reasoningEffort": "xhigh",
+            "thread": {
+                "id": "thread-1",
+                "preview": "",
+                "ephemeral": true,
+                "modelProvider": "openai-custom",
+                "createdAt": 1,
+                "updatedAt": 2,
+                "status": { "type": "idle" },
+                "path": "/tmp/thread.jsonl",
+                "cwd": "/tmp",
+                "cliVersion": "0.112.0",
+                "source": "appServer",
+                "agentNickname": null,
+                "agentRole": null,
+                "gitInfo": null,
+                "name": null,
+                "turns": []
+            }
+        });
+
+        let parsed: upstream::ThreadStartResponse =
+            deserialize_typed_response(&payload).expect("legacy thread/start should deserialize");
+
+        assert_eq!(parsed.approvals_reviewer, upstream::ApprovalsReviewer::User);
     }
 
     #[test]

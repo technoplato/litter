@@ -101,7 +101,9 @@ struct HomeBottomBar: View {
 
     private var plusButton: some View {
         Button {
+            #if !os(visionOS)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            #endif
             setMode(.composer)
         } label: {
             Image(systemName: "plus")
@@ -124,7 +126,9 @@ struct HomeBottomBar: View {
 
     private var searchIconButton: some View {
         Button {
+            #if !os(visionOS)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            #endif
             setMode(.search)
         } label: {
             Image(systemName: "magnifyingglass")
@@ -201,7 +205,9 @@ struct HomeBottomBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Button {
+                #if !os(visionOS)
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                #endif
                 searchQuery = ""
                 setMode(.collapsed)
             } label: {

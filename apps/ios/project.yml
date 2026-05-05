@@ -3,6 +3,7 @@ options:
   bundleIdPrefix: com.litter
   deploymentTarget:
     iOS: "18.0"
+    visionOS: "2.0"
     watchOS: "11.0"
   xcodeVersion: "16.0"
   generateEmptyDirectories: true
@@ -31,6 +32,7 @@ settings:
     SWIFT_INCLUDE_PATHS: "$(inherited) $(PROJECT_DIR)/GeneratedRust/Headers"
     "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": "$(inherited) $(PROJECT_DIR)/GeneratedRust/ios-device"
     "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": "$(inherited) $(PROJECT_DIR)/GeneratedRust/ios-sim"
+    "LIBRARY_SEARCH_PATHS[sdk=xrsimulator*]": "$(inherited) $(PROJECT_DIR)/GeneratedRust/vision-sim"
     IPHONEOS_DEPLOYMENT_TARGET: "18.0"
     DEVELOPMENT_TEAM: UH66Q8ZAYG
     # Xcode 15+ explicit-module builds. First clean build is slightly
@@ -120,6 +122,82 @@ targets:
           APP_CODE_SIGN_IDENTITY: ""
           PROVISIONING_PROFILE_SPECIFIER: "$(APP_PROVISIONING_PROFILE_SPECIFIER)"
           APP_PROVISIONING_PROFILE_SPECIFIER: ""
+  LitterVisionSmoke:
+    type: application
+    platform: visionOS
+    deploymentTarget: "2.0"
+    sources:
+      - path: Sources/Litter
+        excludes:
+          - CarPlay/**
+          - Info.plist
+          - Info-Vision.plist
+          - Litter.entitlements
+          - Litter-Catalyst.entitlements
+          - Litter-Catalyst-DeveloperID.entitlements
+          - Bridge/RustVoiceHandoff.swift
+          - Models/AppLifecycleController.swift
+          - Models/AppRuntimeController.swift
+          - Models/CodexTurnAttributes.swift
+          - Models/CodexVoiceCallAttributes.swift
+          - Models/MacPairingHost.swift
+          - Models/NearbyMacPairing.swift
+          - Models/OrientationResponder.swift
+          - Models/PairBLEAdvertiser.swift
+          - Models/PairBLEScanner.swift
+          - Models/ProximityHaptics.swift
+          - Models/RealtimeWebRtcSession.swift
+          - Models/StableSafeAreaInsets.swift
+          - Models/TurnLiveActivityController.swift
+          - Models/UltrasonicReader.swift
+          - Models/VoiceRuntimeController.swift
+          - Models/VoiceSessionControl.swift
+          - Models/VoiceSessionModels.swift
+          - Models/WatchCompanionBridge.swift
+          - Models/WatchProjection.swift
+          - Views/HomeVoiceOrbButton.swift
+          - Views/InlineVoiceButton.swift
+          - Views/InlineVoiceStatusStrip.swift
+          - Views/LiveActivityPreview.swift
+          - Views/LockScreenCardView.swift
+          - Views/ProximityPairView.swift
+          - Views/RealtimeVoiceScreen.swift
+          - Views/UWBDebugView.swift
+          - Views/VoiceCallView.swift
+          - "**/*.h"
+    resources:
+      - path: Sources/Litter/Resources/Fonts
+      - path: Sources/Litter/Resources/Themes
+      - path: Sources/Litter/Resources/TipJarProducts.storekit
+      - path: Sources/Litter/Resources/home_cat.png
+      - path: Sources/Litter/Resources/home_cat_entrance.png
+    dependencies:
+      - sdk: Security.framework
+      - sdk: SystemConfiguration.framework
+      - sdk: Network.framework
+      - package: Hairball
+        product: HairballUI
+    settings:
+      base:
+        PRODUCT_NAME: Litter
+        PRODUCT_BUNDLE_IDENTIFIER: com.michaellustig.litterdev
+        INFOPLIST_FILE: Sources/Litter/Info-Vision.plist
+        SWIFT_OBJC_BRIDGING_HEADER: Sources/Litter/Bridge/codex_bridge_objc.h
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SDKROOT: xros
+        SUPPORTED_PLATFORMS: "xros xrsimulator"
+        SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
+        TARGETED_DEVICE_FAMILY: "7"
+        XROS_DEPLOYMENT_TARGET: "2.0"
+        DEVELOPMENT_TEAM: 4EC72DECN9
+      configs:
+        Debug:
+          CODE_SIGN_STYLE: Automatic
+          OTHER_LDFLAGS: "$(inherited) -lc++ -lz -lresolv -lcodex_mobile_client"
+        Release:
+          CODE_SIGN_STYLE: Automatic
+          CODE_SIGN_IDENTITY: ""
+          PROVISIONING_PROFILE_SPECIFIER: ""
   LitterMac:
     type: application
     platform: auto
@@ -406,6 +484,21 @@ schemes:
     management:
       isShown: true
       orderHint: 1
+  LitterVisionSmoke:
+    build:
+      targets:
+        LitterVisionSmoke: all
+    run:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+    management:
+      isShown: true
+      orderHint: 4
   LitterMac:
     build:
       targets:

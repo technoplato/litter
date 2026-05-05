@@ -70,6 +70,7 @@ import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.launch
 import uniffi.codex_mobile_client.AppProject
 import uniffi.codex_mobile_client.AuthStatusRequest
+import uniffi.codex_mobile_client.ReasoningEffort
 import uniffi.codex_mobile_client.ThreadKey
 
 /**
@@ -186,7 +187,8 @@ fun HomeComposerBar(
                         approvalPolicy = appModel.launchState.approvalPolicyValue(threadKey),
                         sandboxPolicy = appModel.launchState.turnSandboxPolicy(threadKey),
                         model = appModel.launchState.snapshot.value.selectedModel.trim().ifEmpty { null },
-                        reasoningEffort = null,
+                        reasoningEffort = appModel.launchState.snapshot.value.reasoningEffort
+                            .toReasoningEffort(),
                         serviceTier = null,
                     )
                     appModel.startTurn(threadKey, payload)
@@ -466,6 +468,17 @@ fun HomeComposerBar(
         }
     }
 }
+
+private fun String.toReasoningEffort(): ReasoningEffort? =
+    when (trim().lowercase()) {
+        "none" -> ReasoningEffort.NONE
+        "minimal" -> ReasoningEffort.MINIMAL
+        "low" -> ReasoningEffort.LOW
+        "medium" -> ReasoningEffort.MEDIUM
+        "high" -> ReasoningEffort.HIGH
+        "xhigh", "x-high" -> ReasoningEffort.X_HIGH
+        else -> null
+    }
 
 private fun insertHomeComposerTranscript(current: TextFieldValue, transcript: String): TextFieldValue {
     val insertion = transcript.trim()

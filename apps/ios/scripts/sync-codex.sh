@@ -9,6 +9,7 @@ PATCH_FILES=(
     "$REPO_DIR/patches/codex/ios-exec-hook.patch"
     "$REPO_DIR/patches/codex/client-controlled-handoff.patch"
     "$REPO_DIR/patches/codex/mobile-code-mode-stub.patch"
+    "$REPO_DIR/patches/codex/visionos-pty-stub.patch"
     "$REPO_DIR/patches/codex/thread-read-permissions.patch"
     "$REPO_DIR/patches/codex/mobile-shell-snapshot-timeout.patch"
     "$REPO_DIR/patches/codex/remote-app-server-websocket-cap.patch"
@@ -33,7 +34,12 @@ case "$SYNC_MODE" in
 esac
 
 echo "==> Syncing codex submodule..."
-if ! git -C "$SUBMODULE_DIR" rev-parse --verify HEAD >/dev/null 2>&1; then
+is_submodule_checkout() {
+    [ -e "$SUBMODULE_DIR/.git" ] &&
+        [ "$(git -C "$SUBMODULE_DIR" rev-parse --show-toplevel 2>/dev/null)" = "$SUBMODULE_DIR" ]
+}
+
+if ! is_submodule_checkout; then
     git -C "$REPO_DIR" submodule update --init --recursive shared/third_party/codex
 elif [ "$SYNC_MODE" = "--recorded-gitlink" ]; then
     git -C "$REPO_DIR" submodule update --init --recursive shared/third_party/codex

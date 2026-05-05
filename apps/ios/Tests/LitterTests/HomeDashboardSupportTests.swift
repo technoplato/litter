@@ -110,6 +110,20 @@ final class HomeDashboardSupportTests: XCTestCase {
         XCTAssertEqual(model.connectedServers.map(\.id), ["server-a"])
     }
 
+    func testHomeDashboardServerLaunchabilityComesFromStartThreadCapability() {
+        let connected = HomeDashboardSupport.sortedConnectedServers(
+            from: [makeServerSnapshot(id: "server-a", name: "Server A", health: .connected)],
+            activeServerId: nil
+        )
+        let connecting = HomeDashboardSupport.sortedConnectedServers(
+            from: [makeServerSnapshot(id: "server-b", name: "Server B", health: .connecting)],
+            activeServerId: nil
+        )
+
+        XCTAssertEqual(connected.first?.canLaunchSessions, true)
+        XCTAssertEqual(connecting.first?.canLaunchSessions, false)
+    }
+
     func testSortedConnectedServersDeduplicatesEquivalentHostsAndPrefersActiveConnection() {
         let primary = makeServerSnapshot(
             id: "server-a",
@@ -367,7 +381,8 @@ final class HomeDashboardSupportTests: XCTestCase {
                 canStartThreads: health == .connected,
                 canResumeThreads: health == .connected,
                 canUseIpc: false,
-                canResumeViaIpc: false
+                canResumeViaIpc: false,
+                supportsTurnPagination: false
             ),
             account: nil,
             requiresOpenaiAuth: false,

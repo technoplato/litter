@@ -64,7 +64,7 @@ struct ThreadSearchResultsView: View {
                 Color.clear.frame(height: contentInsets.bottom)
             }
         }
-        .scrollDismissesKeyboard(.interactively)
+        .litterScrollDismissesKeyboardInteractively()
         .refreshable {
             await onRefresh()
         }
@@ -116,6 +116,17 @@ struct ThreadSearchResultsView: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func litterScrollDismissesKeyboardInteractively() -> some View {
+        #if os(visionOS)
+        self
+        #else
+        self.scrollDismissesKeyboard(.interactively)
+        #endif
     }
 }
 
