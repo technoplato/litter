@@ -726,25 +726,14 @@ private extension HydratedConversationItemContent {
         case .dynamicToolCall(let data):
             return .dynamicToolCall(
                 ConversationDynamicToolCallData(
-                    namespace: data.namespace,
+                    namespace: nil,
                     tool: data.tool,
                     status: data.status,
                     durationMs: data.durationMs.map(Int.init),
                     success: data.success,
                     argumentsJSON: data.argumentsJson,
                     contentSummary: data.contentSummary,
-                    display: data.display.map {
-                        ConversationDynamicToolCallData.Display(
-                            title: $0.title,
-                            summary: $0.summary,
-                            metadata: $0.metadata.map {
-                                ConversationDynamicToolCallData.Metadata(
-                                    key: $0.key,
-                                    value: $0.value
-                                )
-                            }
-                        )
-                    }
+                    display: nil
                 )
             )
         case .multiAgentAction(let data):
