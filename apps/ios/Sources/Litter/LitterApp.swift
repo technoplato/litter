@@ -73,6 +73,14 @@ class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDele
         }
         application.registerForRemoteNotifications()
         UNUserNotificationCenter.current().delegate = self
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(
+                identifier: "litter.task.complete",
+                actions: [],
+                intentIdentifiers: [],
+                options: [.allowAnnouncement]
+            )
+        ])
         OrientationResponder.shared.start()
         DispatchQueue.main.async {
             CloudKVSBridge.shared.start()
@@ -2077,9 +2085,7 @@ private struct HomeNavigationView: View {
 
     private func renameServer(_ serverId: String, newName: String) {
         SavedServerStore.rename(serverId: serverId, newName: newName)
-        appModel.reconnectController.setMultiClankerAndQuicEnabled(
-            enabled: ExperimentalFeatures.shared.multiClankerAndQuicEnabled()
-        )
+        appModel.reconnectController.setMultiClankerAndQuicEnabled(enabled: true)
         appModel.reconnectController.syncSavedServers(
             servers: SavedServerStore.reconnectRecords(
                 localDisplayName: appModel.resolvedLocalServerDisplayName()
@@ -2089,11 +2095,20 @@ private struct HomeNavigationView: View {
     }
 
     @Sendable
-    private func loadSearchThreads(query: String, runtimeKind: AgentRuntimeKind?, forceRepair: Bool) async {
+    private func loadSearchThreads(
+        query: String,
+        runtimeKind: AgentRuntimeKind?,
+        serverId selectedServerId: String?,
+        forceRepair: Bool
+    ) async {
         let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let sourceKinds: [AppThreadSourceKind] = [.cli, .vsCode, .appServer]
+        let selectedServerFilterId = selectedServerId?.trimmingCharacters(in: .whitespacesAndNewlines)
         await withTaskGroup(of: Void.self) { group in
             for server in homeDashboardModel.connectedServers {
+                if let selectedServerFilterId, !selectedServerFilterId.isEmpty, server.id != selectedServerFilterId {
+                    continue
+                }
                 if let runtimeKind,
                    !server.agentRuntimes.contains(where: { $0.available && $0.kind == runtimeKind }) {
                     continue

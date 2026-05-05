@@ -84,10 +84,14 @@ struct ConversationComposerEntryRowView: View {
                         .frame(width: Metrics.controlSize, height: Metrics.controlSize)
                         .modifier(GlassCircleModifier())
                 }
+                .padding(4)
+                .contentShape(Rectangle())
+                .padding(-4)
                 .buttonStyle(.plain)
                 .hoverEffect(.highlight)
                 .transition(.scale.combined(with: .opacity))
                 .accessibilityLabel("Attach")
+                .zIndex(1)
             }
 
             HStack(spacing: 0) {

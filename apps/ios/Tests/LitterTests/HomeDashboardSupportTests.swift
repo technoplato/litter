@@ -382,7 +382,7 @@ final class HomeDashboardSupportTests: XCTestCase {
                 canResumeThreads: health == .connected,
                 canUseIpc: false,
                 canResumeViaIpc: false,
-                supportsTurnPagination: false
+                supportsTurnPagination: true
             ),
             account: nil,
             requiresOpenaiAuth: false,

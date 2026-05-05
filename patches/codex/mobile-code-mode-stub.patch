@@ -1,5 +1,5 @@
 diff --git a/codex-rs/code-mode/Cargo.toml b/codex-rs/code-mode/Cargo.toml
-index 23b2ce2306..9c18050292 100644
+index 23b2ce2306..2807d89804 100644
 --- a/codex-rs/code-mode/Cargo.toml
 +++ b/codex-rs/code-mode/Cargo.toml
 @@ -22,6 +22,8 @@ serde_json = { workspace = true }
@@ -9,10 +9,10 @@ index 23b2ce2306..9c18050292 100644
 +
 +[target.'cfg(not(any(target_os = "ios", target_os = "android", target_os = "linux", target_os = "visionos")))'.dependencies]
  v8 = { workspace = true }
-
+ 
  [dev-dependencies]
 diff --git a/codex-rs/code-mode/src/lib.rs b/codex-rs/code-mode/src/lib.rs
-index bb27d99960..0240e2aa4a 100644
+index bf0ce699cc..bfb1aff123 100644
 --- a/codex-rs/code-mode/src/lib.rs
 +++ b/codex-rs/code-mode/src/lib.rs
 @@ -1,6 +1,14 @@
@@ -28,7 +28,7 @@ index bb27d99960..0240e2aa4a 100644
 +#[cfg(any(target_os = "ios", target_os = "android", target_os = "linux", target_os = "visionos"))]
 +#[path = "service_stub.rs"]
  mod service;
-
+ 
  pub use description::CODE_MODE_PRAGMA_PREFIX;
 diff --git a/codex-rs/code-mode/src/runtime_stub.rs b/codex-rs/code-mode/src/runtime_stub.rs
 new file mode 100644
@@ -159,7 +159,9 @@ new file mode 100644
 +    }
 +
 +    pub fn allocate_cell_id(&self) -> String {
-+        self.next_cell_id.fetch_add(1, Ordering::Relaxed).to_string()
++        self.next_cell_id
++            .fetch_add(1, Ordering::Relaxed)
++            .to_string()
 +    }
 +
 +    pub async fn execute(&self, request: ExecuteRequest) -> Result<RuntimeResponse, String> {
